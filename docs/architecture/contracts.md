@@ -37,6 +37,10 @@ pub enum DuplicateKeys { Reject, KeepFirst, KeepLast }
 // One member per key, in the place of the first. `.Reject` returns the tree as it is.
 pub fn resolve_duplicates(move value: std.json.Value, duplicates: DuplicateKeys) -> std.json.Value
 
+// `.Value`, `.Json` and `.Toon` are the library's own. Any other format is `.Named` with a short
+// one-line name, which `report` prints. The enum gets no new case.
+pub enum Format { Value, Json, Toon, Named { name: str } }
+
 pub struct Context {
     pub format: Format = .Value
     pub segments: Vec<Segment> = []
