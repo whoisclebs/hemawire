@@ -9,6 +9,7 @@ blood lint --frozen
 blood test --frozen
 blood test --engine native --frozen
 blood test --engine vm --seeds 0:100 --frozen
+core/derive_schema_check.sh
 blood run orders.main --frozen
 blood run orders.smoke.main --frozen
 blood bench --samples 5 --warmup-ms 50 --min-ms 50

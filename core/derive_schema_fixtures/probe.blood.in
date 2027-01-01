@@ -1,0 +1,25 @@
+namespace schema_probe
+
+/// A trait whose deriver only reports the descriptors, so a test can read them at run time.
+@deriver(schema_probe.derive, attrs: hemawire.Attrs)
+pub trait Probe {
+    fn describe(x: Self) -> Vec<str>
+}
+
+@budget(max_steps: 200000)
+pub fn derive(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try {
+        let fields = hemawire.describe_fields(s)?
+        let b = std.meta.builder(s)
+        let rows: Vec<std.meta.Expr> = []
+        for f in fields {
+            let row = std.meta.str_lit(mut b, "${f.name}|${f.wire_name}|${f.optional}")
+            rows.push(quote { $row })
+        }
+        std.meta.emit(b, [
+            std.meta.ImplFn { name: "describe", overflow: .Default, body: quote { [..$rows] } },
+        ])
+    } catch {
+        std.meta.Refused { field, reason } => .Refuse { field, reason },
+    }
+}
