@@ -1,0 +1,6 @@
+JSON -> orders -> TOON
+[2]{id,customer,total_cents}:
+  9007199254740993,"Ana, Silva",1990
+  42,João,3500
+TOON -> orders -> JSON
+[{"id":9007199254740993,"customer":"Ana, Silva","total_cents":1990},{"id":42,"customer":"João","total_cents":3500}]
