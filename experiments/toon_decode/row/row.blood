@@ -1,0 +1,163 @@
+/// R0 prototype, not the reader. It reads one root table, `[N]{a,b}:`, with the comma delimiter, and shows where
+/// the number's text and each cell's position have to be captured.
+namespace toon_row
+
+/// One table row: its value for the model, and one context per header field, in header order.
+pub struct Row {
+    pub value: std.json.Value
+    pub cells: Vec<hemawire.Context>
+}
+
+@derive(Copy, Eq, Show)
+pub enum Reason { Header, Indentation, MissingCell, ExtraCell, Quote, RowCount }
+
+/// A failure never holds the row or the cell.
+@derive(Eq, Show)
+pub struct Failure {
+    pub reason: Reason
+    pub context: hemawire.Context
+}
+
+/// A trimmed token, and the byte of the source line where it starts, counted from 0.
+priv struct Token { text: str, at: u64 }
+
+priv fn root() -> hemawire.Context { hemawire.Context { format: .Toon } }
+
+priv fn fault(reason: Reason, context: hemawire.Context, line: u64, byte: u64) -> Failure {
+    Failure { reason, context: context.at(line, byte + 1) }
+}
+
+/// Splits `line` from `from` on, at each comma outside quotes. The offsets are bytes of the whole line, taken before
+/// anything is trimmed or unescaped.
+priv fn split(line: str, from: u64) -> Vec<Token> {
+    let bytes: [u8] = line
+    let tokens: Vec<Token> = []
+    let start = from
+    let at = from
+    let quoted = false
+    while at <= bytes.len() {
+        if at == bytes.len() || (!quoted && bytes[at] == ',') {
+            let first = start
+            let last = at
+            while first < last && bytes[first] == ' ' { first += 1 }
+            while last > first && bytes[last - 1] == ' ' { last -= 1 }
+            tokens.push(Token { text: line[first..last].clone(), at: first })
+            start = at + 1
+        } else if bytes[at] == '"' {
+            quoted = !quoted
+        } else if quoted && bytes[at] == '\\' {
+            at += 1
+        }
+        at += 1
+    }
+    tokens
+}
+
+/// The text between the quotes of `token`. `\uXXXX` is left to R1.
+priv fn unquote(token: str) -> Option<str> {
+    let bytes: [u8] = token
+    let out = std.bytes.Bytes.new()
+    let at: u64 = 1
+    while at < bytes.len() {
+        let b = bytes[at]
+        if b == '"' {
+            if at + 1 != bytes.len() { return .None }
+            return (try out.to_str()).ok()
+        }
+        if b != '\\' {
+            out.push_byte(b)
+        } else {
+            at += 1
+            if at >= bytes.len() { return .None }
+            let escape = bytes[at]
+            if escape == '"' || escape == '\\' { out.push_byte(escape) }
+            else if escape == 'n' { out.push_byte('\n') }
+            else if escape == 'r' { out.push_byte('\r') }
+            else if escape == 't' { out.push_byte('\t') }
+            else { return .None }
+        }
+        at += 1
+    }
+    .None
+}
+
+/// The capture point: a number becomes `std.json.Number` with the source's own text, never an `f64`.
+priv fn scalar(token: str) -> Option<std.json.Value> {
+    if token.starts_with("\"") {
+        let .Some(text) = unquote(token) else { return .None }
+        return .Some(.Str(move text))
+    }
+    if token == "null" { return .Some(.Null) }
+    if token == "true" { return .Some(.Bool(true)) }
+    if token == "false" { return .Some(.Bool(false)) }
+    // The JSON number grammar is TOON's too: `05` and `+1` stay strings.
+    let number: Option<std.json.Number> = try std.json.decode<std.json.Number>(token)
+    if number is .Some(n) && n.text == token { return .Some(.Number(n.clone())) }
+    .Some(.Str(token.clone()))
+}
+
+/// Reads the table. Lines and byte columns count from 1 in the original text, comments and blank lines included.
+pub fn read_table(text: str) -> Vec<Row> fails { Failure } {
+    let names: Vec<str> = []
+    let count: u64 = 0
+    let rows: Vec<Row> = []
+    let number: u64 = 0
+    let header_line: u64 = 0
+    for raw in text.lines() {
+        number += 1
+        let line = raw[0..raw.rskip_bytes(raw.len(), { b => b == ' ' })].clone()
+        if line.is_empty() || line.trim_start().starts_with("#") { continue }
+        if header_line == 0 {
+            let .Some((n, fields)) = read_header(line) else {
+                fail fault(.Header, root(), number, 0)
+            }
+            count = n
+            names = fields.clone()
+            header_line = number
+            continue
+        }
+        if !line.starts_with("  ") || line.starts_with("   ") {
+            fail fault(.Indentation, root(), number, 0)
+        }
+        rows.push(read_row(line, number, rows.len(), names)?)
+    }
+    if header_line == 0 { fail fault(.Header, root(), 1, 0) }
+    // `count` is only compared. Nothing is reserved from it.
+    if rows.len() != count { fail fault(.RowCount, root(), header_line, 0) }
+    rows
+}
+
+/// `[N]{a,b}:` with bare field names.
+priv fn read_header(line: str) -> Option<(u64, Vec<str>)> {
+    if !line.starts_with("[") || !line.ends_with("}:") { return .None }
+    let middle: u64 = (try line.find("]{")).ok()?
+    let count: u64 = (try std.num.parse_u64(line[1..middle])).ok()?
+    let names: Vec<str> = []
+    let fields = line[(middle + 2)..(line.len() - 2)].clone()
+    for name in fields.split(",") {
+        if name.is_empty() { return .None }
+        names.push(name.clone())
+    }
+    .Some((count, move names))
+}
+
+priv fn read_row(line: str, number: u64, index: u64, names: Vec<str>) -> Row fails { Failure } {
+    let tokens = split(line, 2)
+    let keys = std.buf.new<str>()
+    let values = std.buf.new<std.json.Value>()
+    let cells: Vec<hemawire.Context> = []
+    for i in 0..names.len() {
+        let child = root().index(index).field(names[i])
+        // A missing cell has no bytes of its own: point just past the end of the row.
+        if i >= tokens.len() { fail fault(.MissingCell, child, number, line.len()) }
+        let cell = child.at(number, tokens[i].at + 1)
+        let .Some(value) = scalar(tokens[i].text) else { fail Failure { reason: .Quote, context: cell } }
+        keys.push(names[i].clone())
+        values.push(move value)
+        cells.push(move cell)
+    }
+    if tokens.len() > names.len() {
+        fail fault(.ExtraCell, root().index(index), number, tokens[names.len()].at)
+    }
+    Row { value: .Object { keys, values }, cells }
+}

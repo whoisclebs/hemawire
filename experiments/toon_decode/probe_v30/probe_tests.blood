@@ -1,0 +1,29 @@
+namespace toon_probe_v30
+
+// jimmystridh/toon-blood 0.1.0 (TOON 3.0). These tests pin what the package does today.
+
+priv fn first_cell(text: str) -> std.json.Value fails { toon.Syntax } {
+    let value = toon.decode(text)?
+    let .List(rows) = value else { return .Null }
+    let .Object { values, .. } = rows[0].clone() else { return .Null }
+    values[0].clone()
+}
+
+test "an integer inside u64 keeps its digits" {
+    let cell = first_cell("[1]{id}:\n  9007199254740993")?
+    assert cell == .Number(std.json.Number { text: "9007199254740993" })
+}
+
+test "an integer past u64 is respelled through f64" {
+    let cell = first_cell("[1]{id}:\n  18446744073709551616")?
+    let .Number(raw) = cell else { assert false; return }
+    assert raw.text != "18446744073709551616"
+    assert raw.text.contains("e")
+}
+
+test "a short row reports its line but no column, path or row index" {
+    let result = try toon.decode("[1]{id,total}:\n  1")
+    let .Err(err) = result else { assert false; return }
+    assert err.line == 2
+    assert err.message == "expected 2 values in the row, but got 1"
+}
