@@ -1,0 +1,76 @@
+namespace hemawire
+
+// Scalar mappings. `u64` lives in `model.blood`.
+
+impl Model for bool {
+    fn to_value(x: Self, _ctx: Context) -> std.json.Value fails { Error } {
+        .Bool(x)
+    }
+
+    fn from_value(value: std.json.Value, ctx: Context) -> bool fails { Error } {
+        let .Bool(b) = value else {
+            fail Error { kind: .Type, context: ctx.clone(), expected: "bool", found: type_name(value) }
+        }
+        b
+    }
+}
+
+/// Text stays text in both directions. A number is never turned into a string.
+impl Model for str {
+    fn to_value(x: Self, _ctx: Context) -> std.json.Value fails { Error } {
+        .Str(x.clone())
+    }
+
+    fn from_value(value: std.json.Value, ctx: Context) -> str fails { Error } {
+        let .Str(s) = value else {
+            fail Error { kind: .Type, context: ctx.clone(), expected: "str", found: type_name(value) }
+        }
+        s.clone()
+    }
+}
+
+/// The token of a number node. Hand-built nodes may hold anything, so it is validated here.
+priv fn number_text(value: std.json.Value, expected: str, ctx: Context) -> str from {} fails { Error } {
+    let .Number(raw) = value else {
+        fail Error { kind: .Type, context: ctx.clone(), expected: expected.clone(), found: type_name(value) }
+    }
+    if !valid_number(raw) {
+        fail Error { kind: .Syntax, context: ctx.clone(), expected: "number", found: "invalid token" }
+    }
+    raw.text.clone()
+}
+
+/// `-0` reads as `0`. A fraction or an exponent is a `Type` error, even when the value is whole.
+impl Model for i64 {
+    fn to_value(x: Self, _ctx: Context) -> std.json.Value fails { Error } {
+        std.json.Value.from_i64(x)
+    }
+
+    fn from_value(value: std.json.Value, ctx: Context) -> i64 fails { Error } {
+        let text = number_text(value, "i64", ctx)?
+        if text.contains(".") || text.contains("e") || text.contains("E") {
+            fail Error { kind: .Type, context: ctx.clone(), expected: "i64", found: "number" }
+        }
+        if value.as_i64() is .Some(n) { return n }
+        fail Error { kind: .Range, context: ctx.clone(), expected: "i64", found: "integer" }
+    }
+}
+
+/// Any number token is accepted and rounded to the nearest `f64`. Only finite values pass, in
+/// both directions: the standard writer would silently turn the others into `null`.
+impl Model for f64 {
+    fn to_value(x: Self, ctx: Context) -> std.json.Value fails { Error } {
+        if !std.f64.is_finite(x) {
+            fail Error { kind: .Range, context: ctx.clone(), expected: "finite f64", found: "non-finite number" }
+        }
+        std.json.Value.from_f64(x)
+    }
+
+    fn from_value(value: std.json.Value, ctx: Context) -> f64 fails { Error } {
+        let _ = number_text(value, "f64", ctx)?
+        if value.as_f64() is .Some(n) {
+            if std.f64.is_finite(n) { return n }
+        }
+        fail Error { kind: .Range, context: ctx.clone(), expected: "finite f64", found: "number" }
+    }
+}
