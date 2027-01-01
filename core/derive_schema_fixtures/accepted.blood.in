@@ -1,0 +1,41 @@
+namespace schema_consumer
+
+@derive(schema_probe.Probe)
+pub struct Plain {
+    pub id: u64
+    pub customer: str
+    total_cents: u64
+}
+
+@derive(schema_probe.Probe)
+pub struct Renamed {
+    @schema_probe.Probe(rename: "customerName")
+    pub customer: str
+    pub note: Option<str>
+    pub tags: Vec<Option<str>>
+}
+
+/// Two fields may trade names, because no external name repeats.
+@derive(schema_probe.Probe)
+pub struct Swapped {
+    @schema_probe.Probe(rename: "b")
+    pub a: u64
+    @schema_probe.Probe(rename: "a")
+    pub b: u64
+}
+
+test "a model without attributes lists its fields in declaration order" {
+    let value = Plain { id: 1, customer: "Ana", total_cents: 2 }
+    assert schema_probe.Probe.describe(value) ==
+        ["id|id|false", "customer|customer|false", "total_cents|total_cents|false"]
+}
+
+test "rename changes only the external name and Option is marked" {
+    let value = Renamed { customer: "Ana", note: .None, tags: [] }
+    assert schema_probe.Probe.describe(value) ==
+        ["customer|customerName|false", "note|note|true", "tags|tags|false"]
+}
+
+test "external names may be swapped" {
+    assert schema_probe.Probe.describe(Swapped { a: 1, b: 2 }) == ["a|b|false", "b|a|false"]
+}
