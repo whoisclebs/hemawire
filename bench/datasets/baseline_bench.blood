@@ -1,0 +1,29 @@
+/// Processing only: the input is built in memory before the timed loop.
+/// `std.json` parsing is the baseline that `hemawire_json` is compared against.
+namespace hemawire_datasets
+
+priv fn input(shape: Shape, rows: u64) -> str {
+    std.json.encode(value(shape, rows, SEED))
+}
+
+priv fn parse(mut b: std.perf.Bencher, text: str) -> u64 {
+    let sum = 0u64
+    while b.step() {
+        let parsed: Option<std.json.Value> = try std.json.decode<std.json.Value>(text)
+        let tree = parsed ?? .Null
+        assert tree != .Null
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+
+pub fn bench_std_json_small(mut b: std.perf.Bencher) -> u64 { parse(mut b, input(.Small, 1)) }
+pub fn bench_std_json_uniform_10(mut b: std.perf.Bencher) -> u64 { parse(mut b, input(.Uniform, 10)) }
+pub fn bench_std_json_uniform_1000(mut b: std.perf.Bencher) -> u64 { parse(mut b, input(.Uniform, 1000)) }
+pub fn bench_std_json_uniform_10000(mut b: std.perf.Bencher) -> u64 { parse(mut b, input(.Uniform, 10000)) }
+pub fn bench_std_json_mixed_10(mut b: std.perf.Bencher) -> u64 { parse(mut b, input(.Mixed, 10)) }
+pub fn bench_std_json_mixed_1000(mut b: std.perf.Bencher) -> u64 { parse(mut b, input(.Mixed, 1000)) }
+pub fn bench_std_json_mixed_10000(mut b: std.perf.Bencher) -> u64 { parse(mut b, input(.Mixed, 10000)) }
+pub fn bench_std_json_nested_10(mut b: std.perf.Bencher) -> u64 { parse(mut b, input(.Nested, 10)) }
+pub fn bench_std_json_nested_1000(mut b: std.perf.Bencher) -> u64 { parse(mut b, input(.Nested, 1000)) }
+pub fn bench_std_json_nested_10000(mut b: std.perf.Bencher) -> u64 { parse(mut b, input(.Nested, 10000)) }
