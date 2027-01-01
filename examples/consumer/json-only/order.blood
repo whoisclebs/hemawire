@@ -1,0 +1,9 @@
+namespace shop
+
+/// One order. This is the only declaration of the model.
+@derive(hemawire.Model)
+pub struct Order {
+    pub id: u64
+    pub customer: str
+    pub total_cents: u64
+}
