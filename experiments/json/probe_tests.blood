@@ -1,0 +1,199 @@
+namespace json_probe
+
+// Each test pins what Blood 0.0.30 does today, including behaviour HemaWire must not rely on.
+// A failure after a toolchain change means docs/decisions/json.md needs a new measurement.
+
+@derive(std.Json, Copy)
+struct Rec { id: u64 }
+
+fn accepts(text: str) -> bool {
+    let result = try std.json.Value.parse(text)
+    result is .Ok
+}
+
+fn accepts_bytes(bytes: [u8]) -> bool {
+    let result = try std.json.Value.parse_bytes(bytes)
+    result is .Ok
+}
+
+fn error_at(text: str) -> u64 {
+    let result = try std.json.Value.parse(text)
+    let .Err(err) = result else { assert false; return 0 }
+    err.at
+}
+
+fn number(text: str) -> std.json.Value {
+    .Number { value: std.json.Number { text: text.clone() } }
+}
+
+fn nest(open: str, middle: str, close: str, count: u64) -> str {
+    let out = ""
+    for _ in 0..count { out.push(open) }
+    out.push(middle)
+    for _ in 0..count { out.push(close) }
+    out
+}
+
+test "Value keeps the exact text of every number" {
+    let cases: [str; 8] = [
+        "9007199254740993", "18446744073709551615", "18446744073709551616", "1.10",
+        "-0", "1e400", "1e-400", "0.1000000000000000000001",
+    ]
+    for text in cases {
+        let value = std.json.Value.parse(text)?
+        assert value.encode() == text
+    }
+    let long = "1"
+    for _ in 0..100000 { long.push("0") }
+    assert std.json.Value.parse(long)?.encode() == long
+}
+
+test "typed u64 decoding is exact and rejects other spellings" {
+    assert std.json.decode<u64>("9007199254740993")? == 9007199254740993
+    assert std.json.decode<u64>("18446744073709551615")? == std.u64.MAX
+    for text in ["18446744073709551616", "1.10", "-0", "1e400", "1.0", "1e2"] {
+        let result = try std.json.decode<u64>(text)
+        assert result is .Err
+    }
+}
+
+test "converting to f64 silently changes values" {
+    assert std.json.decode<f64>("9007199254740993")? == 9007199254740992.0
+    assert std.json.decode<f64>("18446744073709551615")? == 18446744073709551616.0
+    assert std.json.decode<f64>("18446744073709551616")? == 18446744073709551616.0
+    assert std.json.decode<f64>("1.10")? == 1.1
+    assert "${std.json.decode<f64>("-0")?}" == "-0.0"
+    assert std.json.decode<i64>("-0")? == 0
+    assert std.num.parse_f64("9007199254740993")? == 9007199254740992.0
+    assert std.num.parse_f64("1e400")? > 1.7976931348623157e308
+    assert std.num.parse_f64("1e-400")? == 0.0
+    let typed = try std.json.decode<f64>("1e400")
+    assert typed is .Err
+}
+
+test "members keep order and repetitions" {
+    let value = std.json.Value.parse(r#"{"b":1,"a":2,"b":3}"#)?
+    assert value.encode() == r#"{"b":1,"a":2,"b":3}"#
+    let .Object { keys, .. } = value else { assert false; return }
+    assert keys.len() == 3
+    assert keys.get(0) == "b" && keys.get(1) == "a" && keys.get(2) == "b"
+}
+
+test "get picks the last member and escapes are resolved before comparing keys" {
+    let value = std.json.Value.parse(r#"{"a":1,"\u0061":2}"#)?
+    assert value.encode() == r#"{"a":1,"a":2}"#
+    assert value.get("a")?.encode() == "2"
+}
+
+test "typed structs reject a repeated field and ignore an unknown one" {
+    let repeated = try std.json.decode<Rec>(r#"{"id":1,"id":2}"#)
+    let .Err(err) = repeated else { assert false; return }
+    assert err.expected == "a unique field"
+    assert std.json.decode<Rec>(r#"{"id":1,"x":2}"#)?.id == 1
+}
+
+test "malformed documents are rejected" {
+    let cases: [str; 20] = [
+        "", "  ", "01", "+1", ".5", "1.", "1e", "-", "NaN", "Infinity", "[1,]", "{\"a\":1,}",
+        "/**/1", "\"\\x41\"", "\"a\tb\"", "\"a\nb\"", "\u{feff}1", "\u{a0}1", "\u{c}1", "1\u{0}",
+    ]
+    for text in cases { assert !accepts(text) }
+    assert accepts(" \t\r\n1 \t\r\n")
+}
+
+test "trailing input is rejected, but glued garbage points at the number start" {
+    assert error_at("42 x") == 3
+    assert error_at("{} {}") == 3
+    assert error_at("42x") == 0
+}
+
+test "string escapes decode, and a lone surrogate is silently replaced" {
+    assert std.json.decode<str>(r#""\u0041\n\/""#)? == "A\n/"
+    assert std.json.decode<str>(r#""\ud83d\ude00""#)? == "😀"
+    assert std.json.decode<str>(r#""\ud800""#)? == "\u{fffd}"
+    assert std.json.decode<str>(r#""\udc00""#)? == "\u{fffd}"
+}
+
+test "parse_bytes rejects invalid UTF-8 and a byte order mark" {
+    let stray: [u8; 3] = [34u8, 255u8, 34u8]
+    let overlong: [u8; 4] = [34u8, 192u8, 175u8, 34u8]
+    let surrogate: [u8; 5] = [34u8, 237u8, 160u8, 128u8, 34u8]
+    let bom: [u8; 4] = [239u8, 187u8, 191u8, 49u8]
+    assert !accepts_bytes(stray)
+    assert !accepts_bytes(overlong)
+    assert !accepts_bytes(surrogate)
+    assert !accepts_bytes(bom)
+}
+
+test "Value parsing stops after 128 nested containers" {
+    assert accepts(nest("[", "", "]", 128))
+    assert !accepts(nest("[", "", "]", 129))
+    assert accepts(nest("{\"k\":", "1", "}", 128))
+    assert !accepts(nest("{\"k\":", "1", "}", 129))
+    assert accepts(nest("[{\"k\":", "1", "}]", 64))
+    assert !accepts(nest("[{\"k\":", "1", "}]", 65))
+    assert accepts(nest("[{\"k\":0},{\"k\":", "1", "}]", 64))
+    assert !accepts(nest("[{\"k\":0},{\"k\":", "1", "}]", 65))
+    assert !accepts(nest("[", "", "]", 1000000))
+    assert error_at(nest("[", "", "]", 1000000)) == 128
+    let refused = try std.json.Value.parse(nest("[", "", "]", 129))
+    let .Err(err) = refused else { assert false; return }
+    assert err.expected == "at most 128 levels of nesting"
+}
+
+test "decode_value_bytes can raise the depth limit only to 256" {
+    let at_limit = std.bytes.of_str(nest("[", "", "]", 256))
+    let above = std.bytes.of_str(nest("[", "", "]", 257))
+    let accepted = try std.json.decode_value_bytes(at_limit.view_of(), 100000)
+    let refused = try std.json.decode_value_bytes(above.view_of(), 100000)
+    assert accepted is .Ok
+    assert refused is .Err
+}
+
+test "the writer has no depth limit and can emit what the reader refuses" {
+    let value: std.json.Value = .Null
+    for _ in 0..1000 {
+        let items = std.buf.new<std.json.Value>()
+        items.push(value.clone())
+        value = .List { items }
+    }
+    let text = value.encode()
+    assert text.len == 2004
+    assert !accepts(text)
+}
+
+test "the writer replaces a malformed number with null" {
+    let cases: [str; 10] = ["", "01", "+1", "NaN", "Infinity", "1.", " 1", "1 ", "abc", "1,\"admin\":true"]
+    for text in cases { assert number(text).encode() == "null" }
+    assert number("1e400").encode() == "1e400"
+    assert std.json.encode(std.num.parse_f64("1e400")?) == "null"
+}
+
+test "the writer truncates an object whose buffers disagree" {
+    let keys = std.buf.new<str>()
+    keys.push("a")
+    keys.push("b")
+    let values = std.buf.new<std.json.Value>()
+    values.push(.Null)
+    let value: std.json.Value = .Object { keys, values }
+    assert value.encode() == r#"{"a":null}"#
+}
+
+test "Doc can reject lone surrogates" {
+    let options = std.json.ParseOptions { surrogates: .Reject }
+    let result = try std.json.Doc.parse_with(r#""\ud800""#, options)
+    assert result is .Err
+}
+
+test "Doc rewrites decimal numbers, so it cannot replace Value" {
+    let before: [str; 5] = ["1.10", "2.50", "1e2", "0.1000000000000000000001", "[1.10]"]
+    let after: [str; 5] = ["1.1", "2.5", "100.0", "0.1", "[1.1]"]
+    for i in 0..5 {
+        let doc = std.json.Doc.parse(before[i])?
+        assert doc.to_value().encode() == after[i]
+    }
+    for text in ["18446744073709551616", "123456789012345678901234567890", "-0", "1e400"] {
+        let doc = std.json.Doc.parse(text)?
+        assert doc.to_value().encode() == text
+    }
+}
