@@ -1,0 +1,15 @@
+namespace hemawire
+
+/// Why a public function failed.
+@derive(Copy, Eq, Show)
+pub enum ErrorKind { Type, Range, Missing, DuplicateKey, Syntax, Unknown, Limit }
+
+/// Keep the offending value out of diagnostics. Report the expected and actual types.
+/// The context holds the format, the path and, when known, the position. Never the document.
+@derive(Eq, Show)
+pub struct Error {
+    pub kind: ErrorKind
+    pub context: Context
+    pub expected: str
+    pub found: str
+}

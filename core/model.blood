@@ -14,7 +14,7 @@ pub fn from_value<T: Model>(value: std.json.Value, ctx: Context) -> T from {} fa
     Model.from_value(value, ctx)?
 }
 
-priv fn type_name(value: std.json.Value) -> str {
+fn type_name(value: std.json.Value) -> str {
     match value {
         .Null => "null",
         .Bool(_) => "bool",
@@ -34,9 +34,7 @@ impl Model for u64 {
         let .Number(raw) = value else {
             fail Error { kind: .Type, context: ctx.clone(), expected: "u64", found: type_name(value) }
         }
-        // Models may also receive hand-built nodes. A token excludes outer whitespace.
-        let token: Option<std.json.Number> = try std.json.decode<std.json.Number>(raw.text)
-        if token != .Some(raw.clone()) {
+        if !valid_number(raw) {
             fail Error { kind: .Syntax, context: ctx.clone(), expected: "number", found: "invalid token" }
         }
         if raw.text.contains(".") || raw.text.contains("e") || raw.text.contains("E") {
@@ -47,12 +45,11 @@ impl Model for u64 {
     }
 }
 
-/// Decode one required property. A last-key-wins lookup would mask repeated assignments.
-pub fn required<T: Model>(value: std.json.Value, name: str, ctx: Context) -> T from {} fails { Error } {
+/// Find the only member called `name`. A last-key-wins lookup would mask repeated assignments.
+priv fn member(value: std.json.Value, name: str, ctx: Context) -> Option<std.json.Value> from {} fails { Error } {
     let .Object { keys, values } = value else {
         fail Error { kind: .Type, context: ctx.clone(), expected: "object", found: type_name(value) }
     }
-    let child = ctx.field(name)
     if keys.len() != values.len() {
         fail Error { kind: .Syntax, context: ctx.clone(), expected: "paired keys and values", found: "malformed object" }
     }
@@ -60,13 +57,50 @@ pub fn required<T: Model>(value: std.json.Value, name: str, ctx: Context) -> T f
     for i in 0..keys.len() {
         if keys[i] == name {
             if found is .Some(_) {
-                fail Error { kind: .DuplicateKey, context: child, expected: "one field", found: "duplicate" }
+                fail Error { kind: .DuplicateKey, context: ctx.field(name), expected: "one field", found: "duplicate" }
             }
             found = .Some(i)
         }
     }
-    let .Some(i) = found else {
+    let .Some(i) = found else { return .None }
+    .Some(values[i].clone())
+}
+
+/// Decode one required property. An explicit `null` is decoded by `T`.
+pub fn required<T: Model>(value: std.json.Value, name: str, ctx: Context) -> T from {} fails { Error } {
+    let found = member(value, name, ctx)?
+    let child = ctx.field(name)
+    let .Some(node) = found else {
         fail Error { kind: .Missing, context: child, expected: "required field", found: "absent" }
     }
-    from_value<T>(values[i], child)?
+    from_value<T>(node, child)?
+}
+
+/// Decode a property that may be missing or `null`. Both give `None`.
+pub fn optional<T: Model>(value: std.json.Value, name: str, ctx: Context) -> Option<T> from {} fails { Error } {
+    let found = member(value, name, ctx)?
+    let .Some(node) = found else { return .None }
+    if node is .Null { return .None }
+    .Some(from_value<T>(node, ctx.field(name))?)
+}
+
+/// Decode a property with a default. Only a missing key uses `fallback`.
+pub fn or_default<T: Model>(value: std.json.Value, name: str, move fallback: T, ctx: Context) -> T from { fallback } fails { Error } {
+    let found = member(value, name, ctx)?
+    let .Some(node) = found else { return fallback }
+    from_value<T>(node, ctx.field(name))?
+}
+
+/// Refuse the first member that is not in `names`, unless the context ignores unknown fields.
+/// A manual projection that does not call this keeps ignoring extra members.
+pub fn deny_unknown(value: std.json.Value, names: Vec<str>, ctx: Context) fails { Error } {
+    if ctx.unknown == .Ignore { return }
+    let .Object { keys, .. } = value else {
+        fail Error { kind: .Type, context: ctx.clone(), expected: "object", found: type_name(value) }
+    }
+    for i in 0..keys.len() {
+        if !names.contains(keys[i]) {
+            fail Error { kind: .Unknown, context: ctx.field(keys[i]), expected: "a declared field", found: "unknown field" }
+        }
+    }
 }
