@@ -1,0 +1,72 @@
+namespace hemawire
+
+/// A pure mapping through the ordered, number-preserving standard DOM.
+pub trait Model {
+    fn to_value(x: Self, ctx: Context) -> std.json.Value from {} fails { Error }
+    fn from_value(value: std.json.Value, ctx: Context) -> Self from {} fails { Error }
+}
+
+pub fn to_value<T: Model>(x: T, ctx: Context) -> std.json.Value from {} fails { Error } {
+    Model.to_value(x, ctx)?
+}
+
+pub fn from_value<T: Model>(value: std.json.Value, ctx: Context) -> T from {} fails { Error } {
+    Model.from_value(value, ctx)?
+}
+
+priv fn type_name(value: std.json.Value) -> str {
+    match value {
+        .Null => "null",
+        .Bool(_) => "bool",
+        .Number(_) => "number",
+        .Str(_) => "str",
+        .List(_) => "list",
+        .Object { .. } => "object",
+    }
+}
+
+impl Model for u64 {
+    fn to_value(x: Self, _ctx: Context) -> std.json.Value fails { Error } {
+        std.json.Value.from_u64(x)
+    }
+
+    fn from_value(value: std.json.Value, ctx: Context) -> u64 fails { Error } {
+        let .Number(raw) = value else {
+            fail Error { kind: .Type, context: ctx.clone(), expected: "u64", found: type_name(value) }
+        }
+        // Models may also receive hand-built nodes. A token excludes outer whitespace.
+        let token: Option<std.json.Number> = try std.json.decode<std.json.Number>(raw.text)
+        if token != .Some(raw.clone()) {
+            fail Error { kind: .Syntax, context: ctx.clone(), expected: "number", found: "invalid token" }
+        }
+        if raw.text.contains(".") || raw.text.contains("e") || raw.text.contains("E") {
+            fail Error { kind: .Type, context: ctx.clone(), expected: "u64", found: "number" }
+        }
+        if value.as_u64() is .Some(n) { return n }
+        fail Error { kind: .Range, context: ctx.clone(), expected: "u64", found: "integer" }
+    }
+}
+
+/// Decode one required property. A last-key-wins lookup would mask repeated assignments.
+pub fn required<T: Model>(value: std.json.Value, name: str, ctx: Context) -> T from {} fails { Error } {
+    let .Object { keys, values } = value else {
+        fail Error { kind: .Type, context: ctx.clone(), expected: "object", found: type_name(value) }
+    }
+    let child = ctx.field(name)
+    if keys.len() != values.len() {
+        fail Error { kind: .Syntax, context: ctx.clone(), expected: "paired keys and values", found: "malformed object" }
+    }
+    let found: Option<u64> = .None
+    for i in 0..keys.len() {
+        if keys[i] == name {
+            if found is .Some(_) {
+                fail Error { kind: .DuplicateKey, context: child, expected: "one field", found: "duplicate" }
+            }
+            found = .Some(i)
+        }
+    }
+    let .Some(i) = found else {
+        fail Error { kind: .Missing, context: child, expected: "required field", found: "absent" }
+    }
+    from_value<T>(values[i], child)?
+}

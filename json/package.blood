@@ -1,0 +1,6 @@
+Package {
+    name: "hemawire_json"
+    version: "0.0.0" // x-release-please-version
+    caps: []
+    deps: [Dep { name: "hemawire", source: .Path { path: "../core" } }]
+}

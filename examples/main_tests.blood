@@ -1,0 +1,28 @@
+namespace orders
+
+test "read the same file contract in memory" {
+    provide { std.sys.MemFs } {
+        let data = r#"[{"id":9007199254740993,"customer":"Ana, Silva"}]"#
+        std.sys.Fs.write("/orders.json", std.bytes.of_str(data))?
+        assert first_id("/orders.json")? == 9007199254740993
+    }
+}
+
+test "manual model writes only the selected field" {
+    let ctx = hemawire.Context { format: .Json }
+    let input = std.json.Value.parse(r#"{"customer":"João","id":42}"#)?
+    let order = hemawire.from_value<Reference>(input, ctx)?
+    assert order == Reference { id: 42 }
+    assert hemawire.to_value(order, ctx)?.encode() == r#"{"id":42}"#
+}
+
+test "the ID projection reports its field on overflow" {
+    let rows = std.json.Value.parse(r#"[{"id":18446744073709551616}]"#)?
+    let row = rows.at(0)?
+    let ctx = hemawire.Context { format: .Json }.index(0)
+    let result = try hemawire.from_value<Reference>(row, ctx)
+    let .Err(err) = result else { assert false; return }
+    assert err.kind == .Range
+    assert err.context.path() == "$$[0].id"
+    assert err.context.position == .None
+}

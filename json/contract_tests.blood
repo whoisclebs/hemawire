@@ -1,0 +1,26 @@
+namespace hemawire_json
+
+test "ordered duplicate members reach the model intact" {
+    let value = std.json.Value.parse(r#"{"id":42,"id":43}"#)?
+    assert value.encode() == r#"{"id":42,"id":43}"#
+    let result = try hemawire.required<u64>(value, "id", .{ format: .Json })
+    let .Err(err) = result else { assert false; return }
+    assert err.kind == .DuplicateKey
+    assert err.context.path() == "$$.id"
+}
+
+test "the standard DOM retains numeric tokens without coercion" {
+    let input = "[9007199254740993,18446744073709551615,1.10,-0,1e400]"
+    let value = std.json.Value.parse(input)?
+    assert value.encode() == input
+    let ctx = hemawire.Context { format: .Json }
+    assert hemawire.from_value<u64>(value.at(0)?, ctx.index(0))? == 9007199254740993
+    assert hemawire.from_value<u64>(value.at(1)?, ctx.index(1))? == std.u64.MAX
+}
+
+test "syntax errors expose the location of trailing data" {
+    let result = try std.json.Value.parse("42\n  true")
+    let .Err(err) = result else { assert false; return }
+    let pos = err.location("42\n  true")
+    assert pos.line == 2 && pos.column == 3
+}

@@ -1,0 +1,19 @@
+namespace orders
+
+/// A projection of one order. Only the ID belongs to this model.
+@derive(Copy, Eq, Show)
+pub struct Reference {
+    pub id: u64
+}
+
+impl hemawire.Model for Reference {
+    fn from_value(value: std.json.Value, ctx: hemawire.Context) -> Reference fails { hemawire.Error } {
+        Reference { id: hemawire.required<u64>(value, "id", ctx)? }
+    }
+
+    fn to_value(ref: Reference, ctx: hemawire.Context) -> std.json.Value fails { hemawire.Error } {
+        let obj = std.json.object()
+        obj.push("id", hemawire.to_value(ref.id, ctx.field("id"))?)
+        obj.finish()
+    }
+}

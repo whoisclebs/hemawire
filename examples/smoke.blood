@@ -1,0 +1,18 @@
+namespace orders.smoke
+
+/// Same pure model on the host and in a Wasm instance with no imports.
+pub fn main() -> u8 {
+    let text = r#"{"id":9007199254740993}"#
+    let ctx = hemawire.Context { format: .Json }
+    try {
+        let value = std.json.Value.parse(text)?
+        let order = hemawire.from_value<orders.Reference>(value, ctx)?
+        if order.id != 9007199254740993 { return 1 }
+        let output = hemawire.to_value(order, ctx)?
+        if output.encode() != text { return 2 }
+        0
+    } catch {
+        std.json.Bad { .. } => 3,
+        hemawire.Error { .. } => 4,
+    }
+}

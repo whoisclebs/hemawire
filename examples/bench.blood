@@ -1,0 +1,16 @@
+namespace orders
+
+/// Measure model projection independently of file reads and parsing.
+pub fn bench_read_id(mut b: std.perf.Bencher) -> u64 {
+    let obj = std.json.object()
+    obj.push("id", std.json.Value.from_u64(9007199254740993))
+    obj.push("customer", .Str("Ana, Silva"))
+    let value = obj.finish()
+    let sum: u64 = 0
+    while b.step() {
+        let id = hemawire.required<u64>(value, "id", .{}) ?? 0u64
+        assert id == 9007199254740993
+        sum = sum.wrapping_add(id)
+    }
+    sum
+}

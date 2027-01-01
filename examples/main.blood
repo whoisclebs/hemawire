@@ -1,0 +1,14 @@
+namespace orders
+
+/// Read an identifier from the first record, leaving the other order fields untouched.
+pub fn first_id(path: str) -> u64 needs { std.sys.Fs } fails { std.sys.IoError, std.json.Bad, std.NotFound, hemawire.Error } {
+    let orders = std.json.Value.parse_bytes(std.sys.Fs.read(path)?)?
+    let root = hemawire.Context { format: .Json }
+    let order = hemawire.from_value<Reference>(orders.at(0)?, root.index(0))?
+    order.id
+}
+
+pub fn main() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.json.Bad, std.NotFound, hemawire.Error } {
+    let id = first_id("examples/fixtures/orders.json")?
+    std.sys.Stdio.write_out("First order ID: $id\n")?
+}

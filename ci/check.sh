@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Run from the repository root with Blood, Clang, wasm-ld and Node on PATH.
+set -euo pipefail
+
+blood check --frozen
+blood lint --frozen
+blood test --frozen
+blood test --engine native --frozen
+blood test --engine vm --seeds 0:100 --frozen
+blood run orders.main --frozen
+blood run orders.smoke.main --frozen
+blood bench --samples 5 --warmup-ms 50 --min-ms 50
+mkdir -p build
+blood build orders.smoke.main --target wasm32-unknown -o build/smoke.wasm --frozen
+node <<'JS'
+const fs = require('node:fs')
+const assert = require('node:assert/strict')
+const wasm = new WebAssembly.Module(fs.readFileSync('build/smoke.wasm'))
+assert.deepEqual(WebAssembly.Module.imports(wasm), [])
+const { exports: app } = new WebAssembly.Instance(wasm)
+app.__wasm_call_ctors()
+assert.equal(app.main(), 0)
+console.log('Wasm order ID round trip passed without host imports')
+JS

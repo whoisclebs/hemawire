@@ -1,0 +1,19 @@
+namespace hemawire
+
+test "keys, indexes and quoted names are unambiguous" {
+    let root = Context {}
+    assert root.path() == "$$"
+    assert root.field("a.b").index(1).field("k2").path() == r#"$["a.b"][1].k2"#
+    assert root.field("a").field("b").path() == "$$.a.b"
+    assert root.field("0").path() == r#"$["0"]"#
+    assert root.field("").path() == r#"$[""]"#
+    assert root.field("x\"\ny").path() == r#"$["x\"\ny"]"#
+}
+
+test "children retain format but never report a parent's coordinates" {
+    let root = Context { format: .Toon }.at(1, 1)
+    assert root.index(1).position == .None
+    assert root.field("id").position == .None
+    assert root.field("id").format == .Toon
+    assert root.position == .Some(Position { line: 1, column: 1 })
+}

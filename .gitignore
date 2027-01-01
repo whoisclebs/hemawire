@@ -1,0 +1,11 @@
+.blood/
+build/
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+*.obj
+*.o
+*.wasm
+.DS_Store

@@ -1,0 +1,22 @@
+namespace hemawire_toon
+
+// This is the boundary after tokenization. It does not exercise a TOON parser.
+test "a typed cell retains its path and source position" {
+    let root = hemawire.Context { format: .Toon }
+    let cell = root.index(1).field("total_cents").at(3, 12)
+    let result = try hemawire.from_value<u64>(.Str("abc"), cell)
+    let .Err(err) = result else { assert false; return }
+    assert err.kind == .Type
+    assert err.context.format == .Toon
+    assert err.context.path() == "$$[1].total_cents"
+    assert err.context.position == .Some(hemawire.Position { line: 3, column: 12 })
+    assert err.expected == "u64" && err.found == "str"
+}
+
+test "integer cells keep their original digits" {
+    let cell = hemawire.Context { format: .Toon }.index(0).field("id").at(2, 3)
+    let raw = std.json.Number { text: "9007199254740993" }
+    let id = hemawire.from_value<u64>(.Number(raw), cell)?
+    assert id == 9007199254740993
+    assert hemawire.to_value(id, cell)?.encode() == "9007199254740993"
+}

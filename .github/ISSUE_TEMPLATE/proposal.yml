@@ -1,0 +1,17 @@
+name: Proposal
+description: Suggest a use case, fixture or change to the mapping contract.
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to do?
+      description: Tell us which part is difficult with the current core or standard library.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Example and expected behavior
+      description: Include a small synthetic input, a call site or a failure case.
+    validations:
+      required: true

@@ -1,0 +1,48 @@
+{
+  "natureza": "Amostras originais propostas para testes próprios. Independentes do corpus oficial. Ler o JSON com suporte a u64 exato. Não usar parse numérico de JavaScript como oráculo para os IDs.",
+  "tipo": "Vec<Order>",
+  "perfil": "padrão estrito",
+  "casos": [
+    {
+      "entrada": "orders.json",
+      "saida_toon_exata": "orders.toon",
+      "invariante": "Preservar a sequência, o texto e todos os dígitos do ID."
+    },
+    {
+      "entrada": "orders.toon",
+      "saida_json_equivalente": "orders.json",
+      "invariante": "O ID permanece 9007199254740993."
+    },
+    {
+      "entrada": "bad-type.toon",
+      "erro": "type",
+      "path": "$[1].total_cents",
+      "linha": 3,
+      "esperado": "u64",
+      "encontrado": "str"
+    },
+    {
+      "entrada": "bad-type.json",
+      "erro": "type",
+      "path": "$[1].total_cents",
+      "esperado": "u64",
+      "encontrado": "str"
+    },
+    {
+      "entrada": "short-row.toon",
+      "erro": "row_width",
+      "linha": 3
+    },
+    {
+      "entrada": "duplicate.json",
+      "tipo": "valor dinâmico",
+      "erro": "duplicate_key",
+      "observacao": "Perfil do adaptador com rejeição de duplicatas, fora do teste de gramática RFC."
+    },
+    {
+      "entrada": "out-of-range.json",
+      "erro": "range",
+      "path": "$[0].id"
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+namespace hemawire
+
+test "unsigned boundaries survive a round trip" {
+    for n in [0u64, 9007199254740991, 9007199254740992, 9007199254740993, std.u64.MAX] {
+        let value = to_value(n, .{})?
+        assert value.encode() == "$n"
+        assert from_value<u64>(value, .{})? == n
+    }
+}
+
+test "all unsigned bit patterns round trip" (seed: u64, mut t: std.Tape) {
+    let id = t.draw<u64>()
+    let value = to_value(id, .{})?
+    assert from_value<u64>(value, .{})? == id
+}
+
+test "wrong types never become identifiers" {
+    for raw in ["null", "false", r#""001""#, "1.0", "1e2", "[]", "{}"] {
+        let value = std.json.Value.parse(raw)?
+        let result = try from_value<u64>(value, .{})
+        assert result is .Err(Error { kind: .Type, .. })
+    }
+}
+
+test "out of range integers are distinct from broken tokens" {
+    for raw in ["-1", "-0", "18446744073709551616"] {
+        let value = std.json.Value.parse(raw)?
+        let result = try from_value<u64>(value, .{})
+        assert result is .Err(Error { kind: .Range, .. })
+    }
+    for raw in ["+1", "01", "1e", "2 ", "NaN", ""] {
+        let value: std.json.Value = .Number(std.json.Number { text: raw.clone() })
+        let result = try from_value<u64>(value, .{})
+        assert result is .Err(Error { kind: .Syntax, .. })
+    }
+}
+
+test "required distinguishes missing fields, explicit null and wrong container" {
+    let ctx = Context { format: .Json }.index(0)
+    let empty = std.json.Value.parse("{}")?
+    let absent = try required<u64>(empty, "id", ctx)
+    let .Err(err) = absent else { assert false; return }
+    assert err.kind == .Missing && err.context.path() == "$$[0].id"
+    let obj = std.json.Value.parse(r#"{"id":null}"#)?
+    let explicit = try required<u64>(obj, "id", ctx)
+    assert explicit is .Err(Error { kind: .Type, found: "null", .. })
+    let invalid = try required<u64>(.Null, "id", ctx)
+    assert invalid is .Err(Error { kind: .Type, expected: "object", .. })
+}
+
+test "a malformed object cannot cause an out of bounds lookup" {
+    let keys = std.buf.new<str>()
+    keys.push("id")
+    let bad: std.json.Value = .Object { keys, values: std.buf.new<std.json.Value>() }
+    let result = try required<u64>(bad, "id", .{})
+    assert result is .Err(Error { kind: .Syntax, .. })
+}

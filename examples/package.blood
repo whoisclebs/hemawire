@@ -1,0 +1,6 @@
+Package {
+    name: "orders"
+    entry: "orders.main"
+    caps: [.Fs, .Stdio]
+    deps: [Dep { name: "hemawire", source: .Path { path: "../core" } }]
+}

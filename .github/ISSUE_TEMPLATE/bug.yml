@@ -1,0 +1,25 @@
+name: Bug report
+description: Show us a small input that behaves unexpectedly.
+title: "[Bug] "
+body:
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction
+      description: Include a command and synthetic input. Remove private data.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual results
+      description: Include the error kind, path and position when available.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Blood version, HemaWire commit and target
+      placeholder: Blood 0.0.30, commit, Linux x86-64
+    validations:
+      required: true
