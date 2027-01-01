@@ -1,0 +1,23 @@
+namespace hemawire_json
+
+priv fn bounded_read(input: str, limits: hemawire.Limits) -> Option<hemawire.ErrorKind> {
+    match try decode_value(input, .{ limits }) {
+        .Ok(_) => .None,
+        .Err(error) => .Some(error.kind),
+    }
+}
+
+test "JSON input, depth and members pass at their limit and are refused one above" {
+    let input = r#"{"a":{"b":1,"c":2}}"#
+    assert bounded_read(input, .{ max_bytes: 20 }) == .None
+    assert bounded_read(input, .{ max_bytes: 19 }) == .None
+    assert bounded_read(input, .{ max_bytes: 18 }) == .Some(.Limit)
+
+    assert bounded_read(input, .{ max_depth: 3 }) == .None
+    assert bounded_read(input, .{ max_depth: 2 }) == .None
+    assert bounded_read(input, .{ max_depth: 1 }) == .Some(.Limit)
+
+    assert bounded_read(input, .{ max_members: 3 }) == .None
+    assert bounded_read(input, .{ max_members: 2 }) == .None
+    assert bounded_read(input, .{ max_members: 1 }) == .Some(.Limit)
+}

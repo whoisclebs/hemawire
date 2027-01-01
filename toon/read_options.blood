@@ -13,21 +13,6 @@ pub struct DecodeOptions {
 
 /// Checks the settings and the input size, then prepares the lines. The size is checked before the bytes are read.
 fn read_lines(input: [u8], options: DecodeOptions) -> Vec<Line> fails { hemawire.Error } {
-    if options.limits.max_depth > 128 {
-        fail hemawire.Error {
-            kind: .Limit,
-            context: toon_root(),
-            expected: "max_depth of at most 128",
-            found: "a larger setting",
-        }
-    }
-    if input.len() > options.limits.max_bytes {
-        fail hemawire.Error {
-            kind: .Limit,
-            context: toon_root(),
-            expected: "at most ${options.limits.max_bytes} bytes",
-            found: "more bytes",
-        }
-    }
+    hemawire.check_input(input.len(), toon_root(), options.limits)?
     prepare_lines(utf8_text(input)?, options.indent, options.strict)?
 }

@@ -1,0 +1,39 @@
+namespace hemawire_toon
+
+priv fn bounded_read(input: str, limits: hemawire.Limits) -> Option<hemawire.ErrorKind> {
+    match try decode_value(input, .{ limits }) {
+        .Ok(_) => .None,
+        .Err(error) => .Some(error.kind),
+    }
+}
+
+test "TOON input passes below and at max_bytes, and is refused one above" {
+    let input = "a: 1234"
+    assert bounded_read(input, .{ max_bytes: 8 }) == .None
+    assert bounded_read(input, .{ max_bytes: 7 }) == .None
+    assert bounded_read(input, .{ max_bytes: 6 }) == .Some(.Limit)
+}
+
+test "TOON depth and members pass at the limit and are refused one above" {
+    let nested = "a:\n  b:\n    c: 1"
+    assert bounded_read(nested, .{ max_depth: 4 }) == .None
+    assert bounded_read(nested, .{ max_depth: 3 }) == .None
+    assert bounded_read(nested, .{ max_depth: 2 }) == .Some(.Limit)
+
+    let two = "a: 1\nb: 2"
+    assert bounded_read(two, .{ max_members: 3 }) == .None
+    assert bounded_read(two, .{ max_members: 2 }) == .None
+    assert bounded_read(two, .{ max_members: 1 }) == .Some(.Limit)
+}
+
+test "column names repeated by rows may add up to 16 times max_bytes" {
+    // 50 rows repeat a name of 160 bytes: 8000 bytes, which is 16 times 500. The input itself is smaller.
+    let name = ""
+    for _ in 0..160 { name.push("n") }
+    let input = "[50]{$name}:"
+    for _ in 0..50 { input.push("\n  1") }
+    assert input.len() < 499
+    assert bounded_read(input, .{ max_bytes: 501 }) == .None
+    assert bounded_read(input, .{ max_bytes: 500 }) == .None
+    assert bounded_read(input, .{ max_bytes: 499 }) == .Some(.Limit)
+}
