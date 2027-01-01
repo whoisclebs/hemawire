@@ -38,7 +38,7 @@ test "the identifier round trips through JSON and TOON" {
 
 test "a wrong check is refused at the exact field in both formats" {
     let json = json_error(r#"[{"id":"AC-42-42","owner":"Ana"},{"id":"AC-42-43","owner":"Bia"}]"#)
-    assert json == "json: Syntax at $$[1].id: expected the canonical spelling with its check digits, found another spelling"
+    assert json == "json: Syntax at $$[1].id (line 1, column 40): expected the canonical spelling with its check digits, found another spelling"
     let toon = toon_error("[2]{id,owner}:\n  AC-42-42,Ana\n  AC-42-43,Bia")
     assert toon == "toon: Syntax at $$[1].id (line 3, column 3): expected the canonical spelling with its check digits, found another spelling"
 }
@@ -58,6 +58,6 @@ test "each broken rule is refused" {
     for (id, kind) in cases {
         let document = r#"[{"owner":"Ana","id":ID}]"#.replace("ID", id)
         let report = json_error(document)
-        assert report.starts_with("json: $kind at $$[0].id: ")
+        assert report.starts_with("json: $kind at $$[0].id (line 1, column 22): ")
     }
 }

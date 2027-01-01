@@ -1,6 +1,7 @@
 namespace hemawire
 
-/// Arguments accepted on a field of a derived model, as in `@hemawire.Model(rename: "..")`.
+/// Arguments of `@hemawire.Model(..)`. `rename_all` goes on a derived struct or enum, the others
+/// on its fields or variants, as in `@hemawire.Model(rename: "..")`.
 /// The compiler refuses unknown keys and wrong value types before the deriver runs.
 pub struct Attrs {
     /// The external name. Empty means "not written": an explicit empty string is refused,
@@ -12,4 +13,6 @@ pub struct Attrs {
     skip: bool = false,
     /// Leave the key out when an `Option` field is `None`, instead of writing `null`.
     omit_none: bool = false,
+    /// The rule that renames every field or variant without a `rename`. See `derive_rename.blood`.
+    rename_all: str = "",
 }

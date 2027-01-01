@@ -1,0 +1,71 @@
+namespace hemawire_json
+
+// The positions of model errors. `decode` finds them by walking the input again.
+
+/// A model that reads one member of one member, as the built-in ones do.
+priv struct Nested { id: u64 }
+
+impl hemawire.Model for Nested {
+    fn to_value(x: Self, ctx: hemawire.Context) -> std.json.Value fails { hemawire.Error } {
+        hemawire.object(["id"], [hemawire.to_value(x.id, ctx.field("id"))?])
+    }
+
+    fn from_value(value: std.json.Value, ctx: hemawire.Context) -> Nested fails { hemawire.Error } {
+        Nested { id: hemawire.required<u64>(value, "id", ctx)? }
+    }
+}
+
+priv fn position<T: hemawire.Model>(input: str, duplicates: hemawire.DuplicateKeys) -> (str, u64, u64) {
+    let read: std.Result<T, hemawire.Error> = try decode<T>(input, .{ duplicates })
+    let .Err(error) = read else { return ("no error", 0, 0) }
+    match error.context.position {
+        .Some(at) => (error.context.path(), at.line, at.column),
+        .None => (error.context.path(), 0, 0),
+    }
+}
+
+test "a model error is on the first byte of its value" {
+    assert position<u64>("  \"a\"", .Reject) == ("$$", 1, 3)
+    assert position<Vec<u64>>("[1,\r\n  22,\n\ttrue]", .Reject) == ("$$[2]", 3, 2)
+    assert position<std.Map<str, u64>>("{\"a\":1,\"b\" :\n  -1}", .Reject) == ("$$.b", 2, 3)
+    // Columns count bytes.
+    assert position<std.Map<str, str>>("{\"ã\":\"é\",\"n\":1}", .Reject) == ("$$.n", 1, 16)
+}
+
+test "earlier values are skipped whole, with their quotes and brackets" {
+    let input = "[[{\"a\":\"]}\\\"\"},[],{}],\n [1e2,\"\\\\\",null,false,\"x\"]]"
+    assert position<Vec<Vec<std.Map<str, u64>>>>(input, .Reject) == ("$$[0][0].a", 1, 8)
+    assert position<Vec<Vec<Option<u64>>>>("[[],[null,7],[{\"[\":\"]\"}]]", .Reject) == ("$$[2][0]", 1, 15)
+}
+
+test "a key with escapes is found" {
+    assert position<std.Map<str, u64>>("{\"x\\\"y\":0, \"\\u0061\\n\":null}", .Reject) == ("$$[\"a\\n\"]", 1, 23)
+}
+
+test "a missing field takes the position of its object" {
+    assert position<Vec<Nested>>("[{\"id\":1},\n  {}]", .Reject) == ("$$[1].id", 2, 3)
+}
+
+test "the position is that of the member the model saw" {
+    let input = "{\"a\":{\"id\":\"x\"},\n\"a\":{\"id\":true}}"
+    assert position<std.Map<str, Nested>>(input, .KeepFirst) == ("$$.a.id", 1, 12)
+    assert position<std.Map<str, Nested>>(input, .KeepLast) == ("$$.a.id", 2, 11)
+}
+
+test "a refused repeated key is on the key that repeats it" {
+    assert position<std.Map<str, u64>>("{\"a\":1,\n \"a\":2,\n \"a\":3}", .Reject) == ("$$.a", 2, 2)
+    // The repeated key is inside the first of two members with the same name.
+    assert position<std.Map<str, Nested>>("{\"o\":{\"id\":1,\"id\":2},\"o\":{}}", .Reject) == ("$$.o.id", 1, 14)
+}
+
+test "an error deep under a large document is found in one walk" {
+    let open = "[".repeat(127)
+    let close = "]".repeat(127)
+    let filler = "1,".repeat(100_000)
+    let input = "$open${filler}true$close"
+    let bytes: [u8] = input
+    let ctx = hemawire.Context { format: .Json }
+    for _ in 0..126 { ctx = ctx.index(0) }
+    let error = hemawire.Error { kind: .Type, context: ctx.index(100_000), expected: "u64", found: "bool" }
+    assert locate(error, bytes, .KeepLast).context.position == .Some(hemawire.Position { line: 1, column: 200_128 })
+}

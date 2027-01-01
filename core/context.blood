@@ -1,7 +1,15 @@
 namespace hemawire
 
-@derive(Copy, Eq, Show)
-pub enum Format { Value, Json, Toon }
+/// The format a value is read from or written to. A format outside this library is `.Named` with its
+/// own name, as in `.Named("lines")`, which `Error.report` prints. No case will be added: a format
+/// that the library gains later is `.Named` too, so an exhaustive `match` keeps compiling.
+@derive(Eq, Show)
+pub enum Format {
+    Value
+    Json
+    Toon
+    Named { name: str }
+}
 
 /// One-based line and byte column in the original source.
 @derive(Copy, Eq, Show, std.Json)
@@ -19,6 +27,11 @@ pub enum UnknownFields { Reject, Ignore }
 @derive(Copy, Eq, Show)
 pub enum DuplicateKeys { Reject, KeepFirst, KeepLast }
 
+/// What writing does with an `f64` that is NaN or infinite. `.Null` writes `null`, which an `f64` field
+/// does not read back.
+@derive(Copy, Eq, Show)
+pub enum NonFinite { Reject, Null }
+
 /// The location of the current value and the options that travel with it.
 /// A child never inherits its parent's coordinates.
 @derive(Eq, Show)
@@ -28,18 +41,19 @@ pub struct Context {
     pub position: Option<Position> = .None
     pub unknown: UnknownFields = .Reject
     pub duplicates: DuplicateKeys = .Reject
+    pub non_finite: NonFinite = .Reject
 }
 
 pub fn Context.field(ctx: Context, name: str) -> Context {
     let segments = ctx.segments.clone()
     segments.push(.Field(name.clone()))
-    Context { format: ctx.format, segments, unknown: ctx.unknown, duplicates: ctx.duplicates }
+    Context { format: ctx.format.clone(), segments, unknown: ctx.unknown, duplicates: ctx.duplicates, non_finite: ctx.non_finite }
 }
 
 pub fn Context.index(ctx: Context, index: u64) -> Context {
     let segments = ctx.segments.clone()
     segments.push(.Index(index))
-    Context { format: ctx.format, segments, unknown: ctx.unknown, duplicates: ctx.duplicates }
+    Context { format: ctx.format.clone(), segments, unknown: ctx.unknown, duplicates: ctx.duplicates, non_finite: ctx.non_finite }
 }
 
 pub fn Context.at(ctx: Context, line: u64, column: u64) -> Context

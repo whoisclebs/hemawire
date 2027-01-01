@@ -112,3 +112,39 @@ test "write limits apply and max_bytes does not" {
     let .Some(deep) = write_error(value, .{ max_depth: 1 }) else { assert false; return }
     assert deep.kind == .Limit && deep.context.path() == "$$[0]"
 }
+
+test "indent writes one member per line and keeps every token" {
+    let compact = r#"{"id":18446744073709551615,"price":1.10,"tags":["a\nb","João"],"none":{},"empty":[]}"#
+    let value = decode_value(compact)?
+    let expected = r#"{
+  "id": 18446744073709551615,
+  "price": 1.10,
+  "tags": [
+    "a\nb",
+    "João"
+  ],
+  "none": {},
+  "empty": []
+}"#
+    let pretty = encode_value(value, .{ indent: 2 })?
+    assert pretty == expected
+    assert encode_value(decode_value(pretty)?)? == compact
+    assert encode_value(value)? == compact
+    assert encode_value(value, .{ indent: 0 })? == compact
+    assert encode_value(decode_value("[1]")?, .{ indent: 4 })? == "[\n    1\n]"
+    assert encode_value(decode_value("-0")?, .{ indent: 2 })? == "-0"
+}
+
+test "indented output covers the deepest tree and keeps the write checks" {
+    let deep = nest("[", "1", "]", 128)
+    let value = decode_value(deep)?
+    let pretty = encode_value(value, .{ indent: 300 })?
+    assert pretty == encode_value(value, .{ indent: 256 })?
+    assert encode_value(decode_value(pretty, .{ limits: .{ max_bytes: pretty.len() } })?)? == deep
+    let result = try encode_value(value, .{ indent: 2, limits: .{ max_depth: 1 } })
+    let refused = match result {
+        .Ok(_) => false,
+        .Err(err) => err.kind == .Limit,
+    }
+    assert refused
+}

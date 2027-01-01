@@ -28,15 +28,15 @@ priv fn toon_report(input: str, limits: hemawire.Limits) -> str {
 
 test "JSON reports" {
     assert json_report(r#"[{"id":"s3cret","note":"a"}]"#, hemawire.Limits {}) ==
-        "json: Type at $$[0].id: expected u64, found str"
+        "json: Type at $$[0].id (line 1, column 8): expected u64, found str"
     assert json_report(r#"[{"id":18446744073709551616,"note":"a"}]"#, hemawire.Limits {}) ==
-        "json: Range at $$[0].id: expected u64, found integer"
+        "json: Range at $$[0].id (line 1, column 8): expected u64, found integer"
     assert json_report(r#"[{"id":1}]"#, hemawire.Limits {}) ==
-        "json: Missing at $$[0].note: expected required field, found absent"
+        "json: Missing at $$[0].note (line 1, column 2): expected required field, found absent"
     assert json_report(r#"[{"id":1,"note":"a","extra":"s3cret"}]"#, hemawire.Limits {}) ==
-        "json: Unknown at $$[0].extra: expected a declared field, found unknown field"
+        "json: Unknown at $$[0].extra (line 1, column 29): expected a declared field, found unknown field"
     assert json_report(r#"[{"id":1,"id":2,"note":"a"}]"#, hemawire.Limits {}) ==
-        "json: DuplicateKey at $$[0].id: expected one field, found duplicate"
+        "json: DuplicateKey at $$[0].id (line 1, column 10): expected one field, found duplicate"
     assert json_report(r#"[{"id":1,"note":"s3cret"#, hemawire.Limits {}) ==
         "json: Syntax at $$ (line 1, column 17): expected a valid string, found end of input"
     assert json_report(r#"[{"id":1,"note":"a"}]"#, hemawire.Limits { max_bytes: 4 }) ==
