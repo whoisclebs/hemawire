@@ -1,0 +1,5 @@
+@derive(hemawire.Model)
+pub enum Invalid {
+    Open,
+    Paid { at: u64 },
+}

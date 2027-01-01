@@ -1,0 +1,10 @@
+Package {
+    name: "diagnostics_consumer"
+    version: "0.0.0"
+    caps: []
+    deps: [
+        Dep { name: "hemawire" },
+        Dep { name: "hemawire_json" },
+        Dep { name: "hemawire_toon" },
+    ]
+}
