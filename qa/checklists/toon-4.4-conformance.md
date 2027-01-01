@@ -19,7 +19,7 @@ suite runs with `qa/gates/contracts/run.sh`. All results are for Blood 0.0.30 on
 | # | Requirement | Status | Tests | Rationale and reproduction |
 | --- | --- | --- | --- | --- |
 | E1 | UTF-8 output with LF line endings | pass | `E01-lf` | A CR in a string is escaped, so the output has no CR |
-| E2 | Consistent indentation, default 2 spaces, no tabs | **fail** | `E02-indent-default`, `E02-indent-4`, `E02-indent-1`, `E02-indent-0` | `encode_value` accepts `indent: 0`. `{"a":{"b":1},"c":2}` becomes `a:`, `b: 1`, `c: 2` on three unindented lines, which reads back as `{"a":{},"b":1,"c":2}`. No error is raised |
+| E2 | Consistent indentation, default 2 spaces, no tabs | pass | `E02-indent-default`, `E02-indent-4`, `E02-indent-1`, `E02-indent-0` | `indent: 0` cannot express nesting and is refused. This audit found it accepted, and [#83](https://github.com/whoisclebs/hemawire/pull/83) fixed it |
 | E3 | Only the escapes of section 7.1 | pass | `E03-controls`, [emit_scalar_tests](../../toon/emit_scalar_tests.blood) "controls, quotes and backslashes are escaped" | Lowercase hex for other controls |
 | E4 | The document delimiter in every header | pass | `E04-delim-pipe`, `E04-delim-tab`, [emit_document_tests](../../toon/emit_document_tests.blood) "the delimiter and the indent apply to a table" | Includes nested field groups |
 | E5 | Quote strings per section 7.2 | pass | `E05-quoting`, `E05-quoting-pipe`, `E05-root-bom`, [emit_scalar_tests](../../toon/emit_scalar_tests.blood) "strings that would read as something else are quoted" | Each condition and some bare look-alikes |

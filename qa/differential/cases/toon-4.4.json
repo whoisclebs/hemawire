@@ -52,7 +52,6 @@
    "indent": 0
   },
   "error": true,
-  "known_failure": "The writer accepts indent 0 and returns a document without indentation, which reads back as another value.",
   "reference": false,
   "reference_reason": "the reference is not asked to define an unusable option"
  },
