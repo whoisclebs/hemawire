@@ -29,6 +29,7 @@ pub fn Error.report(error: Error) -> str {
         .Value => "value",
         .Json => "json",
         .Toon => "toon",
+        .Named(name) => name.clone(),
     }
     let kind = match error.kind {
         .Type => "Type",
