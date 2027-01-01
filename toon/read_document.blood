@@ -1,8 +1,5 @@
-/// The TOON 4.4 reader: objects, and the forms of its fields. Tables are in `read_table.blood`.
-///
-/// Read so far: objects, primitive fields, `[]`, a single root primitive and flat tabular arrays. Inline and list
-/// arrays, keyed tables and nested field groups fail with `Syntax` until they are implemented. They are never read
-/// as something else.
+/// The TOON 4.4 reader: the root forms and objects. Headers are in `read_header.blood`, tables in
+/// `read_table.blood`, and the other arrays in `read_list.blood`.
 namespace hemawire_toon
 
 /// A document and where each of its values came from. `positions` is keyed by `hemawire.Context.path()`.
@@ -17,6 +14,7 @@ struct Reader {
     strict: bool
     limits: hemawire.Limits
     at: u64
+    spans: u64     // open header spans, inside which strict mode refuses blank lines
     segments: Vec<hemawire.Segment>
     positions: std.Map<str, hemawire.Position>
     path_bytes: u64
@@ -52,6 +50,7 @@ fn read_located(input: [u8], options: DecodeOptions) -> Located fails { hemawire
         strict: options.strict,
         limits: options.limits,
         at: 0,
+        spans: 0,
         segments: [],
         positions: std.Map.new<str, hemawire.Position>(),
         path_bytes: 0,
@@ -134,6 +133,29 @@ fn next_line(reader: Reader) -> u64 {
     at
 }
 
+/// Takes the line at `at`, which `next_line` found. Inside a header span strict mode refuses the blank lines that
+/// were passed over (section 12).
+fn consume(mut reader: Reader, at: u64) fails { hemawire.Error } {
+    if reader.strict && reader.spans > 0 && at > reader.at {
+        let blank = reader.lines[reader.at].clone()
+        fail reader_error(reader, .Syntax, [], blank.number, 1, "no blank line inside an array", "a blank line")
+    }
+    reader.at = at + 1
+}
+
+fn close_span(mut reader: Reader)
+    requires reader.spans > 0 {
+    reader.spans -= 1
+}
+
+/// In strict mode the declared length is the number of values, items, rows or entries that are present.
+fn check_count(reader: Reader, header: Header, line: Line, found: u64, unit: str) fails { hemawire.Error } {
+    if reader.strict && found != header.count {
+        fail reader_error(reader, .Syntax, [], line.number, line.column,
+            "${header.count} $unit", "$found $unit")
+    }
+}
+
 fn new_members() -> Members {
     Members { keys: [], values: [], slots: std.Map.new<str, u64>() }
 }
@@ -193,7 +215,8 @@ fn read_root(mut reader: Reader) -> std.json.Value fails { hemawire.Error } {
     if header || line.content == "[]" {
         reader.at = first + 1
         let value = if header {
-            read_root_table(mut reader, line, path)?
+            let root = read_header(reader, line, 0)?
+            read_array(mut reader, root, line, path, 0)?
         } else {
             check_nesting(reader, 0, line.number, line.column)?
             empty_list()
@@ -215,19 +238,40 @@ fn read_root(mut reader: Reader) -> std.json.Value fails { hemawire.Error } {
     read_object(mut reader, 0, 0, path, line.number, line.column)?
 }
 
-/// Whether an unquoted `[` comes before the first unquoted colon (section 5.2).
-fn opens_header(content: str) -> bool {
-    let .Some(bracket) = find_unquoted(content, 0, '[') else { return false }
-    let .Some(colon) = find_unquoted(content, 0, ':') else { return false }
-    bracket < colon
+/// The form that a header declares, as a container that is `nesting` containers deep.
+fn read_array(mut reader: Reader, header: Header, line: Line, path: Option<str>, nesting: u64)
+    -> std.json.Value fails { hemawire.Error } {
+    match header.fields {
+        .Some(fields) => {
+            if header.keyed {
+                read_entries(mut reader, header, fields, line, path, nesting)?
+            } else {
+                read_rows(mut reader, header, fields, line, path, nesting)?
+            }
+        },
+        .None => {
+            if header.inline.text.is_empty() {
+                read_list(mut reader, header, line, path, nesting)?
+            } else {
+                read_inline(mut reader, header, line, path, nesting)?
+            }
+        },
+    }
 }
 
-/// The fields at `depth`, which is `nesting` containers deep. It ends at the first shallower line. The position is
-/// the one that a limit on the object itself reports.
+/// The object whose fields are at `depth`, which is `nesting` containers deep. The position is the one that a limit
+/// on the object itself reports.
 fn read_object(mut reader: Reader, depth: u64, nesting: u64, path: Option<str>, line: u64, column: u64)
     -> std.json.Value fails { hemawire.Error } {
     check_nesting(reader, nesting, line, column)?
     let members = new_members()
+    read_members(mut reader, mut members, depth, path, nesting)?
+    object_node(members.keys, members.values)
+}
+
+/// The fields at `depth`, up to the first shallower line.
+fn read_members(mut reader: Reader, mut members: Members, depth: u64, path: Option<str>, nesting: u64)
+    fails { hemawire.Error } {
     while true {
         let at = next_line(reader)
         if at == reader.lines.len() { break }
@@ -237,17 +281,31 @@ fn read_object(mut reader: Reader, depth: u64, nesting: u64, path: Option<str>, 
             fail reader_error(reader, .Syntax, [], entry.number, entry.column,
                 "a field of an open object", "an over-indented line")
         }
-        reader.at = at + 1
+        consume(mut reader, at)?
         read_field(mut reader, mut members, entry, path, nesting)?
     }
-    object_node(members.keys, members.values)
 }
 
-/// One `key: value`, `key:` or `key[N]{fields}:` line, with the lines of its scope.
+/// A header in the position of an object field.
+priv fn read_array_field(mut reader: Reader, mut members: Members, line: Line, path: Option<str>, nesting: u64)
+    fails { hemawire.Error } {
+    let header = read_header(reader, line, nesting + 1)?
+    let .Some(key) = header.key else {
+        fail reader_error(reader, .Syntax, [], line.number, line.column, "a key before [", "a keyless header")
+    }
+    let name = key_at(reader, key, line.number)?
+    let below = record(mut reader, path, field_suffix(name), line.number, key.column)
+    reader.segments.push(.Field(name.clone()))
+    let value = read_array(mut reader, header, line, below, nesting + 1)?
+    close_scope(mut reader)
+    add_member(mut members, reader, name, value, line.number, key.column)?
+}
+
+/// One `key: value`, `key:` or header line, with the lines of its scope.
 fn read_field(mut reader: Reader, mut members: Members, line: Line, path: Option<str>, nesting: u64)
     fails { hemawire.Error } {
     if opens_header(line.content) {
-        read_table_field(mut reader, mut members, line, path, nesting)?
+        read_array_field(mut reader, mut members, line, path, nesting)?
         return
     }
     let .Some(colon) = find_unquoted(line.content, 0, ':') else {

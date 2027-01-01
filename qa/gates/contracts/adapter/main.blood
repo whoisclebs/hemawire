@@ -1,5 +1,4 @@
-/// The real codecs behind the fixture runner's protocol (qa/runner/README.md). A TOON form the reader does
-/// not read yet exits with 4, so its case stays pending.
+/// The real codecs behind the fixture runner's protocol (qa/runner/README.md).
 namespace gate_adapter
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
@@ -37,7 +36,7 @@ priv fn decode(input: [u8], indent: str, strict: str) -> u8 needs { std.sys.Stdi
             std.sys.Stdio.write_out(out)?
             0
         }
-        .Err(error) => if error.expected == "a form this reader supports" { 4 } else { 3 },
+        .Err(_) => 3,
     }
 }
 

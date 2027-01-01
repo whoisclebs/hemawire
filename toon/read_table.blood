@@ -1,16 +1,7 @@
-/// Tabular arrays (section 9.3) with primitive columns: the header, its rows and their widths.
+/// Tabular arrays (section 9.3) and keyed tabular objects (section 9.5): their rows and the widths of them.
 ///
 /// A declared length is only compared with the rows that are present. Nothing is reserved from it.
 namespace hemawire_toon
-
-/// A parsed `key[N<delim>]{fields}:` header. `columns[i]` is the member that cell `i` fills.
-struct Header {
-    key: Option<Token>
-    count: u64
-    delimiter: u8
-    names: Vec<str>
-    columns: Vec<u64>
-}
 
 /// The column names repeat in every row of the value, unlike in the input, so their total size is bounded.
 fn expanded_name_budget(limits: hemawire.Limits) -> u64 {
@@ -18,138 +9,13 @@ fn expanded_name_budget(limits: hemawire.Limits) -> u64 {
     if limits.max_bytes > cap { cap } else { limits.max_bytes * 16 }
 }
 
-/// A header that is the whole document.
-fn read_root_table(mut reader: Reader, line: Line, path: Option<str>) -> std.json.Value fails { hemawire.Error } {
-    let header = read_header(reader, line)?
-    if header.key is .Some(_) {
-        fail reader_error(reader, .Syntax, [], line.number, line.column, "a keyless root header", "a key")
+/// Counts the names that one more row repeats.
+priv fn expand(reader: Reader, mut expanded: u64, fields: FieldList, row: Line) fails { hemawire.Error } {
+    expanded += fields.name_bytes
+    if expanded > expanded_name_budget(reader.limits) {
+        fail reader_error(reader, .Limit, [], row.number, row.column,
+            "at most ${expanded_name_budget(reader.limits)} bytes of repeated field names", "more bytes")
     }
-    read_rows(mut reader, header, line, path, 0)?
-}
-
-/// A header in the position of an object field.
-fn read_table_field(mut reader: Reader, mut members: Members, line: Line, path: Option<str>, nesting: u64)
-    fails { hemawire.Error } {
-    let header = read_header(reader, line)?
-    let .Some(key) = header.key else {
-        fail reader_error(reader, .Syntax, [], line.number, line.column, "a key before [", "a keyless header")
-    }
-    let name = key_at(reader, key, line.number)?
-    let below = record(mut reader, path, field_suffix(name), line.number, key.column)
-    reader.segments.push(.Field(name.clone()))
-    let value = read_rows(mut reader, header, line, below, nesting + 1)?
-    close_scope(mut reader)
-    add_member(mut members, reader, name, value, line.number, key.column)?
-}
-
-fn header_error(reader: Reader, line: Line, from: u64, expected: str, found: str) -> hemawire.Error {
-    reader_error(reader, .Syntax, [], line.number, line.column + from, expected, found)
-}
-
-/// The grammar of section 6. The caller has seen an unquoted `[` before the first unquoted colon.
-fn read_header(reader: Reader, line: Line) -> Header fails { hemawire.Error } {
-    let bytes: [u8] = line.content
-    let .Some(open) = find_unquoted(line.content, 0, '[') else {
-        fail header_error(reader, line, 0, "a header", "no bracket")
-    }
-    if open > 0 && (bytes[open - 1] == ' ' || bytes[open - 1] == '\t') {
-        fail header_error(reader, line, open - 1, "[ right after the key", "whitespace")
-    }
-    let key: Option<Token> = if open == 0 { .None } else { .Some(token(line, 0, open)) }
-
-    let at = open + 1
-    let first_digit = at
-    let count: u64 = 0
-    let cap: u64 = 1_000_000_000_000
-    while at < bytes.len() && bytes[at] >= '0' && bytes[at] <= '9' {
-        // A length too large to hold stays too large to be met.
-        if count < cap { count = count * 10 + (bytes[at] - '0').to_u64() }
-        at += 1
-    }
-    if at == first_digit || (at - first_digit > 1 && bytes[first_digit] == '0') {
-        fail header_error(reader, line, first_digit, "a length without leading zeros", "a malformed length")
-    }
-    if at < bytes.len() && bytes[at] == ':' {
-        fail header_error(reader, line, at, "a form this reader supports", "a keyed table")
-    }
-    let delimiter: u8 = ','
-    if at < bytes.len() && (bytes[at] == '\t' || bytes[at] == '|') {
-        delimiter = bytes[at]
-        at += 1
-    }
-    if at >= bytes.len() || bytes[at] != ']' {
-        fail header_error(reader, line, at, "]", "a malformed length")
-    }
-    at += 1
-    if at >= bytes.len() || (bytes[at] != '{' && bytes[at] != ':') {
-        fail header_error(reader, line, at, "{ or : after ]", "other content")
-    }
-    if bytes[at] == ':' {
-        fail header_error(reader, line, at, "a form this reader supports", "an array without columns")
-    }
-
-    let start = at + 1
-    let .Some(close) = find_unquoted(line.content, start, '}') else {
-        fail header_error(reader, line, at, "a closed field list", "no closing brace")
-    }
-    if find_unquoted(line.content, start, '{') is .Some(group) {
-        if group < close {
-            fail header_error(reader, line, group, "a form this reader supports", "a nested field group")
-        }
-    }
-    if close + 1 >= bytes.len() || bytes[close + 1] != ':' {
-        fail header_error(reader, line, close + 1, ": after the field list", "other content")
-    }
-    if close + 2 != bytes.len() {
-        fail header_error(reader, line, close + 2, "end of the line", "content after the header")
-    }
-    let others: [u8] = ",\t|"
-    for i in 0..others.len() {
-        if others[i] == delimiter { continue }
-        if find_unquoted(line.content, start, others[i]) is .Some(found) {
-            if found < close {
-                fail header_error(reader, line, found, "the delimiter of the brackets", "another delimiter")
-            }
-        }
-    }
-
-    let names: Vec<str> = []
-    let columns: Vec<u64> = []
-    let slots = std.Map.new<str, u64>()
-    let from = start
-    while true {
-        let to = match find_unquoted(line.content, from, delimiter) {
-            .Some(next) => if next < close { next } else { close },
-            .None => close,
-        }
-        let field = token(line, from, to)
-        if field.text.is_empty() {
-            fail header_error(reader, line, from, "a field name", "an empty field")
-        }
-        let name = key_at(reader, field, line.number)?
-        let known: Option<u64> = slot_of(slots, name)
-        match known {
-            .Some(slot) => {
-                if reader.strict {
-                    fail reader_error(reader, .DuplicateKey, [.Field(name.clone())], line.number, field.column,
-                        "one field", "duplicate")
-                }
-                columns.push(slot)
-            },
-            .None => {
-                if names.len() >= reader.limits.max_members {
-                    fail reader_error(reader, .Limit, [], line.number, field.column,
-                        "at most ${reader.limits.max_members} members", "more members")
-                }
-                slots.insert(name.clone(), names.len())
-                columns.push(names.len())
-                names.push(name.clone())
-            },
-        }
-        if to == close { break }
-        from = to + 1
-    }
-    Header { key, count, delimiter, names, columns }
 }
 
 /// A line at row depth is a row unless its first unquoted colon comes before any delimiter (section 9.3).
@@ -160,14 +26,9 @@ fn is_row(content: str, delimiter: u8) -> bool {
 }
 
 /// The rows of `header`, as a list that is `nesting` containers deep.
-fn read_rows(mut reader: Reader, header: Header, line: Line, path: Option<str>, nesting: u64)
+fn read_rows(mut reader: Reader, header: Header, fields: FieldList, line: Line, path: Option<str>, nesting: u64)
     -> std.json.Value fails { hemawire.Error } {
     check_nesting(reader, nesting, line.number, line.column)?
-    let suffixes: Vec<str> = []
-    for column in header.columns { suffixes.push(field_suffix(header.names[column])) }
-    let name_bytes: u64 = 0
-    for name in header.names { name_bytes += name.len() }
-
     let depth = child_depth(reader, line.depth)
     let items = std.buf.new<std.json.Value>()
     let expanded: u64 = 0
@@ -176,61 +37,131 @@ fn read_rows(mut reader: Reader, header: Header, line: Line, path: Option<str>, 
         if at == reader.lines.len() { break }
         let row = reader.lines[at].clone()
         if row.depth != depth || !is_row(row.content, header.delimiter) { break }
+        consume(mut reader, at)?
         // Blank lines before the first row or after the last are outside the header span (section 12).
-        if reader.strict && items.len() > 0 && at > reader.at {
-            let blank = reader.lines[reader.at].clone()
-            fail reader_error(reader, .Syntax, [], blank.number, 1, "a row", "a blank line inside the table")
-        }
-        reader.at = at + 1
+        if items.len() == 0 { reader.spans += 1 }
 
-        check_nesting(reader, nesting + 1, row.number, row.column)?
-        expanded += name_bytes
-        if expanded > expanded_name_budget(reader.limits) {
-            fail reader_error(reader, .Limit, [], row.number, row.column,
-                "at most ${expanded_name_budget(reader.limits)} bytes of repeated field names", "more bytes")
-        }
+        expand(reader, mut expanded, fields, row)?
         let index = items.len()
-        items.push(read_row(mut reader, header, suffixes, path, row, index)?)
+        reader.segments.push(.Index(index))
+        let cells = split_tokens(row, 0, header.delimiter)
+        check_width(reader, fields, cells, row)?
+        let row_path = record(mut reader, path, "[$index]", row.number, row.column)
+        let next: u64 = 0
+        items.push(read_cells(mut reader, fields, cells, mut next, row_path, row, nesting + 1)?)
+        close_scope(mut reader)
     }
-    if reader.strict && items.len() != header.count {
-        fail reader_error(reader, .Syntax, [], line.number, line.column,
-            "${header.count} rows", "${items.len()} rows")
-    }
+    if items.len() > 0 { close_span(mut reader) }
+    check_count(reader, header, line, items.len(), "rows")?
     .List(items)
 }
 
-/// One row. Its width is checked before any cell is read, so a short row never reaches a model.
-fn read_row(mut reader: Reader, header: Header, suffixes: Vec<str>, path: Option<str>, row: Line, index: u64)
+/// The entry rows of a keyed header, as an object that is `nesting` containers deep. Every line at entry depth is an
+/// entry row, so one without a colon is an error and not the end of the scope.
+fn read_entries(mut reader: Reader, header: Header, fields: FieldList, line: Line, path: Option<str>, nesting: u64)
     -> std.json.Value fails { hemawire.Error } {
-    let cells = split_tokens(row, 0, header.delimiter)
-    let width = header.columns.len()
-    if cells.len() != width {
-        // A missing cell points just past the row, an extra one at itself.
-        let tail: Vec<hemawire.Segment> = [.Index(index)]
-        let column = if cells.len() < width {
-            tail.push(.Field(header.names[header.columns[cells.len()]].clone()))
-            row.column + row.content.len()
+    check_nesting(reader, nesting, line.number, line.column)?
+    let depth = child_depth(reader, line.depth)
+    let members = new_members()
+    let rows: u64 = 0
+    let expanded: u64 = 0
+    while true {
+        let at = next_line(reader)
+        if at == reader.lines.len() { break }
+        let row = reader.lines[at].clone()
+        if row.depth != depth { break }
+        consume(mut reader, at)?
+        if rows == 0 { reader.spans += 1 }
+        rows += 1
+
+        let .Some(colon) = find_unquoted(row.content, 0, ':') else {
+            fail reader_error(reader, .Syntax, [], row.number, row.column, "an entry row", "a line without a colon")
+        }
+        let key = token(row, 0, colon)
+        let name = key_at(reader, key, row.number)?
+        expand(reader, mut expanded, fields, row)?
+        reader.segments.push(.Field(name.clone()))
+        // Nothing after the colon is no cell at all, not one empty cell.
+        let cells: Vec<Token> = if token(row, colon + 1, row.content.len()).text.is_empty() {
+            []
         } else {
-            cells[width].column
+            split_tokens(row, colon + 1, header.delimiter)
         }
-        fail reader_error(reader, .Syntax, tail, row.number, column, "$width cells", "${cells.len()} cells")
+        check_width(reader, fields, cells, row)?
+        let below = record(mut reader, path, field_suffix(name), row.number, key.column)
+        let next: u64 = 0
+        let value = read_cells(mut reader, fields, cells, mut next, below, row, nesting + 1)?
+        close_scope(mut reader)
+        add_member(mut members, reader, name, value, row.number, key.column)?
     }
+    if rows > 0 { close_span(mut reader) }
+    check_count(reader, header, line, rows, "entries")?
+    object_node(members.keys, members.values)
+}
 
-    let row_path = record(mut reader, path, "[$index]", row.number, row.column)
+/// The path of leaf `index` inside one row.
+priv fn leaf_path(fields: FieldList, index: u64) -> Vec<hemawire.Segment> {
+    let before: u64 = 0
+    for column in fields.columns {
+        let name = fields.names[column.slot].clone()
+        match column.group {
+            .Some(inner) => {
+                if index < before + inner.width {
+                    let path: Vec<hemawire.Segment> = [.Field(name.clone())]
+                    for part in leaf_path(inner, index - before) { path.push(part.clone()) }
+                    return path
+                }
+                before += inner.width
+            },
+            .None => {
+                if index == before { return [.Field(name.clone())] }
+                before += 1
+            },
+        }
+    }
+    []
+}
 
+/// The width is checked before any cell is read, so a short row never reaches a model.
+priv fn check_width(reader: Reader, fields: FieldList, cells: Vec<Token>, row: Line) fails { hemawire.Error } {
+    let width = fields.width
+    if cells.len() == width { return }
+    // A missing cell points just past the row, an extra one at itself.
+    let missing = cells.len() < width
+    let tail: Vec<hemawire.Segment> = if missing { leaf_path(fields, cells.len()) } else { [] }
+    let column = if missing { row.column + row.content.len() } else { cells[width].column }
+    fail reader_error(reader, .Syntax, tail, row.number, column, "$width cells", "${cells.len()} cells")
+}
+
+/// The object that `fields` builds from the cells starting at `next`. A group is an object inside it. The caller has
+/// checked the width, and has pushed the path of the object.
+priv fn read_cells(mut reader: Reader, fields: FieldList, cells: Vec<Token>, mut next: u64, path: Option<str>,
+    row: Line, nesting: u64) -> std.json.Value fails { hemawire.Error } {
+    check_nesting(reader, nesting, row.number, row.column)?
     let values: Vec<std.json.Value> = []
-    for _ in 0..header.names.len() { values.push(.Null) }
-    for i in 0..width {
-        let slot = header.columns[i]
-        let cell = cells[i].clone()
-        let read: std.Result<std.json.Value, hemawire.Error> =
-            try scalar(cell, row.number, hemawire.Context { format: .Toon })
-        match read {
-            .Ok(value) => { values[slot] = value.clone() },
-            .Err(error) => fail placed(reader, error, [.Index(index), .Field(header.names[slot].clone())]),
+    for _ in 0..fields.names.len() { values.push(.Null) }
+    for column in fields.columns {
+        let slot = column.slot
+        let cell = cells[next].clone()
+        match column.group {
+            .Some(inner) => {
+                let below = record(mut reader, path, fields.suffixes[slot], row.number, cell.column)
+                reader.segments.push(.Field(fields.names[slot].clone()))
+                values[slot] = read_cells(mut reader, inner, cells, mut next, below, row, nesting + 1)?
+                close_scope(mut reader)
+            },
+            .None => {
+                let read: std.Result<std.json.Value, hemawire.Error> =
+                    try scalar(cell, row.number, hemawire.Context { format: .Toon })
+                match read {
+                    .Ok(value) => { values[slot] = value.clone() },
+                    .Err(error) => fail placed(reader, error, [.Field(fields.names[slot].clone())]),
+                }
+                // An empty cell may start past the trimmed row, which is still a valid column.
+                let _ = record(mut reader, path, fields.suffixes[slot], row.number, cell.column)
+                next += 1
+            },
         }
-        // An empty cell may start past the trimmed row, which is still a valid column.
-        let _ = record(mut reader, row_path, suffixes[i], row.number, cell.column)
     }
-    object_node(header.names, values)
+    object_node(fields.names, values)
 }

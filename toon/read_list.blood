@@ -1,0 +1,92 @@
+/// Arrays without a field list: inline primitive arrays (section 9.1) and list form (sections 9.2, 9.4 and 10).
+namespace hemawire_toon
+
+/// The values that follow the colon of a header.
+fn read_inline(mut reader: Reader, header: Header, line: Line, path: Option<str>, nesting: u64)
+    -> std.json.Value fails { hemawire.Error } {
+    check_nesting(reader, nesting, line.number, line.column)?
+    let cells = split_tokens(line, header.inline.column - line.column, header.delimiter)
+    check_count(reader, header, line, cells.len(), "values")?
+    let items = std.buf.new<std.json.Value>()
+    for i in 0..cells.len() {
+        let cell = cells[i].clone()
+        let _ = record(mut reader, path, "[$i]", line.number, cell.column)
+        items.push(value_at(reader, cell, line.number, [.Index(i)])?)
+    }
+    .List(items)
+}
+
+/// A list-item line is the bare marker `-`, or the marker and a space (section 5.2).
+priv fn is_item(content: str) -> bool {
+    content == "-" || content.starts_with("- ")
+}
+
+/// The items under `header`, as a list that is `nesting` containers deep.
+fn read_list(mut reader: Reader, header: Header, line: Line, path: Option<str>, nesting: u64)
+    -> std.json.Value fails { hemawire.Error } {
+    check_nesting(reader, nesting, line.number, line.column)?
+    let depth = child_depth(reader, line.depth)
+    let items = std.buf.new<std.json.Value>()
+    while true {
+        let at = next_line(reader)
+        if at == reader.lines.len() { break }
+        let item = reader.lines[at].clone()
+        if item.depth != depth || !is_item(item.content) { break }
+        consume(mut reader, at)?
+        if items.len() == 0 { reader.spans += 1 }
+
+        let index = items.len()
+        reader.segments.push(.Index(index))
+        items.push(read_item(mut reader, item, path, index, nesting + 1)?)
+        close_scope(mut reader)
+    }
+    if items.len() > 0 { close_span(mut reader) }
+    check_count(reader, header, line, items.len(), "items")?
+    .List(items)
+}
+
+/// One list item, which is `nesting` containers deep if it is a container.
+priv fn read_item(mut reader: Reader, item: Line, list: Option<str>, index: u64, nesting: u64)
+    -> std.json.Value fails { hemawire.Error } {
+    let bytes: [u8] = item.content
+    let from: u64 = 1
+    while from < bytes.len() && bytes[from] == ' ' { from += 1 }
+
+    // The marker alone is an empty object.
+    if from == bytes.len() {
+        let _ = record(mut reader, list, "[$index]", item.number, item.column)
+        check_nesting(reader, nesting, item.number, item.column)?
+        return object_node([], [])
+    }
+
+    // What follows the marker, as a line of its own. A key there stands one level deeper than the marker, and a
+    // keyless header is the item itself (section 10).
+    let rest = Line {
+        number: item.number,
+        depth: item.depth,
+        column: item.column + from,
+        content: item.content[from..bytes.len()].clone(),
+        blank: false,
+    }
+    let path = record(mut reader, list, "[$index]", item.number, rest.column)
+    if rest.content == "[]" {
+        check_nesting(reader, nesting, rest.number, rest.column)?
+        return empty_list()
+    }
+    if rest.content.starts_with("[") && opens_header(rest.content) {
+        let header = read_header(reader, rest, nesting)?
+        if header.fields is .Some(_) {
+            fail header_error(reader, rest, 0, "a key before [", "a keyless header with a field list")
+        }
+        return read_array(mut reader, header, rest, path, nesting)?
+    }
+    if find_unquoted(rest.content, 0, ':') is .None {
+        return value_at(reader, token(rest, 0, rest.content.len()), rest.number, [])?
+    }
+    let first = Line { number: rest.number, depth: item.depth + 1, column: rest.column, content: rest.content.clone(), blank: false }
+    check_nesting(reader, nesting, first.number, first.column)?
+    let members = new_members()
+    read_field(mut reader, mut members, first, path, nesting)?
+    read_members(mut reader, mut members, first.depth, path, nesting)?
+    object_node(members.keys, members.values)
+}
