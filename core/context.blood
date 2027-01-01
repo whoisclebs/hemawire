@@ -16,24 +16,30 @@ pub struct Position {
     pub column: u64
 }
 
-/// The location of the current value. A child never inherits its parent's coordinates.
+/// What a model does with members it does not declare.
+@derive(Copy, Eq, Show)
+pub enum UnknownFields { Reject, Ignore }
+
+/// The location of the current value and the options that travel with it.
+/// A child never inherits its parent's coordinates.
 @derive(Eq, Show)
 pub struct Context {
     pub format: Format = .Value
     pub segments: Vec<Segment> = []
     pub position: Option<Position> = .None
+    pub unknown: UnknownFields = .Reject
 }
 
 pub fn Context.field(ctx: Context, name: str) -> Context {
     let segments = ctx.segments.clone()
     segments.push(.Field(name.clone()))
-    Context { format: ctx.format, segments }
+    Context { format: ctx.format, segments, unknown: ctx.unknown }
 }
 
 pub fn Context.index(ctx: Context, index: u64) -> Context {
     let segments = ctx.segments.clone()
     segments.push(.Index(index))
-    Context { format: ctx.format, segments }
+    Context { format: ctx.format, segments, unknown: ctx.unknown }
 }
 
 pub fn Context.at(ctx: Context, line: u64, column: u64) -> Context
@@ -64,16 +70,4 @@ pub fn Context.path(ctx: Context) -> str {
         }
     }
     out
-}
-
-@derive(Copy, Eq, Show)
-pub enum ErrorKind { Type, Range, Missing, DuplicateKey, Syntax }
-
-/// Keep the offending value out of diagnostics. Report the expected and actual types.
-@derive(Eq, Show)
-pub struct Error {
-    pub kind: ErrorKind
-    pub context: Context
-    pub expected: str
-    pub found: str
 }

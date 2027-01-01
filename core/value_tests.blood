@@ -1,0 +1,60 @@
+namespace hemawire
+
+priv fn failure(value: std.json.Value, limits: Limits) -> Option<Error> {
+    match try check_tree(value, .{ format: .Json }, limits) {
+        .Ok(_) => .None,
+        .Err(err) => .Some(err),
+    }
+}
+
+test "a well formed tree passes and keeps member order" {
+    let text = r#"{"b":[1e400,-0,18446744073709551616],"a":{"c":null,"d":true,"e":"x"}}"#
+    let value = std.json.Value.parse(text)?
+    assert failure(value, .{}) == .None
+    let keys = Vec.new<str>()
+    keys.push("z")
+    keys.push("a")
+    let values = Vec.new<std.json.Value>()
+    values.push(.Null)
+    values.push(.Bool(true))
+    assert object(keys, values).encode() == r#"{"z":null,"a":true}"#
+}
+
+test "invalid number tokens are found at their path" {
+    for raw in ["", "01", "+1", "NaN", "1 ", r#"1,"admin":true"#] {
+        let items = std.buf.new<std.json.Value>()
+        items.push(.Number(std.json.Number { text: raw.clone() }))
+        let keys = Vec.new<str>()
+        keys.push("id")
+        let values = Vec.new<std.json.Value>()
+        values.push(.List(items))
+        let .Some(err) = failure(object(keys, values), .{}) else { assert false; return }
+        assert err.kind == .Syntax && err.context.path() == "$$.id[0]"
+        assert err.context.format == .Json
+    }
+}
+
+test "repeated and unpaired keys are refused" {
+    let value = std.json.Value.parse(r#"[{"id":1,"\u0069d":2}]"#)?
+    let .Some(repeated) = failure(value, .{}) else { assert false; return }
+    assert repeated.kind == .DuplicateKey && repeated.context.path() == "$$[0].id"
+    let keys = Vec.new<str>()
+    keys.push("id")
+    let .Some(unpaired) = failure(object(keys, Vec.new<std.json.Value>()), .{}) else { assert false; return }
+    assert unpaired.kind == .Syntax
+}
+
+test "depth and member limits apply at their boundaries" {
+    let nested = std.json.Value.parse(r#"[{"a":[]}]"#)?
+    assert failure(nested, .{ max_depth: 3 }) == .None
+    let .Some(deep) = failure(nested, .{ max_depth: 2 }) else { assert false; return }
+    assert deep.kind == .Limit && deep.context.path() == "$$[0].a"
+    assert failure(.Bool(true), .{ max_depth: 0 }) == .None
+    let .Some(setting) = failure(.Null, .{ max_depth: 129 }) else { assert false; return }
+    assert setting.kind == .Limit
+
+    let two = std.json.Value.parse(r#"{"a":1,"b":2}"#)?
+    assert failure(two, .{ max_members: 2 }) == .None
+    let .Some(wide) = failure(two, .{ max_members: 1 }) else { assert false; return }
+    assert wide.kind == .Limit && wide.context.path() == "$$"
+}
