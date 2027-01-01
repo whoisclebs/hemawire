@@ -1,7 +1,8 @@
 namespace runner.mock
 
 /// A simulated adapter for the self-test corpus. The first argument picks the
-/// behaviour: `good` answers correctly, `bad` is deliberately wrong and `crash` traps.
+/// behaviour: `good` answers correctly, `bad` is deliberately wrong, `crash` traps, `hang` never
+/// answers and `unsupported` implements nothing.
 /// The rest is the adapter protocol: operation, input file and three options.
 priv fn answer(operation: str, input: [u8]) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     if operation == "json-parse" {
@@ -19,7 +20,7 @@ priv fn answer(operation: str, input: [u8]) -> u8 needs { std.sys.Stdio } fails 
     0
 }
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let args = std.os.args()
     if args.len() < 3 { return 2 }
     match args[0] {
@@ -39,6 +40,12 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
             assert false
             0
         },
+        // Bounded, so a runner without a time limit ends with wrong results instead of stalling.
+        "hang" => {
+            std.time.sleep(std.time.seconds(10))
+            0
+        },
+        "unsupported" => 4,
         _ => 2,
     }
 }
