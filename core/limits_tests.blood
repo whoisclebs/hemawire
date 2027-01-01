@@ -1,0 +1,75 @@
+namespace hemawire
+
+priv fn limit_failure(value: std.json.Value, limits: Limits) -> Option<Error> {
+    match try check_tree(value, .{ format: .Json }, limits) {
+        .Ok(_) => .None,
+        .Err(err) => .Some(err),
+    }
+}
+
+priv fn input_failure(length: u64, limits: Limits) -> Option<Error> {
+    match try check_input(length, .{ format: .Json }, limits) {
+        .Ok(_) => .None,
+        .Err(err) => .Some(err),
+    }
+}
+
+/// `depth` lists, one inside the other, around a scalar.
+priv fn nested_lists(depth: u64) -> std.json.Value {
+    let value: std.json.Value = .Bool(true)
+    for _ in 0..depth {
+        let items = std.buf.new<std.json.Value>()
+        items.push(value.clone())
+        value = .List(items)
+    }
+    value
+}
+
+priv fn object_of(members: u64) -> std.json.Value {
+    let keys = Vec.new<str>()
+    let values = Vec.new<std.json.Value>()
+    for i in 0..members {
+        keys.push("k$i")
+        values.push(.Null)
+    }
+    object(keys, values)
+}
+
+test "input size is accepted one below and at max_bytes, and refused one above" {
+    assert input_failure(9, .{ max_bytes: 10 }) == .None
+    assert input_failure(10, .{ max_bytes: 10 }) == .None
+    let .Some(over) = input_failure(11, .{ max_bytes: 10 }) else { assert false; return }
+    assert over.report() == "json: Limit at $$: expected at most 10 bytes, found larger input"
+}
+
+test "a max_depth setting is accepted at 127 and 128 and refused at 129" {
+    for setting in [127u64, 128] {
+        assert input_failure(0, .{ max_depth: setting }) == .None
+        assert limit_failure(.Null, .{ max_depth: setting }) == .None
+    }
+    let .Some(from_input) = input_failure(0, .{ max_depth: 129 }) else { assert false; return }
+    let .Some(from_tree) = limit_failure(.Null, .{ max_depth: 129 }) else { assert false; return }
+    assert from_input.kind == .Limit && from_tree == from_input
+}
+
+test "deep lists pass below and at max_depth, and one above names the first list too deep" {
+    assert limit_failure(nested_lists(127), .{}) == .None
+    assert limit_failure(nested_lists(128), .{}) == .None
+    let .Some(deep) = limit_failure(nested_lists(129), .{}) else { assert false; return }
+    let path = "$$"
+    for _ in 0..128 { path.push("[0]") }
+    assert deep.kind == .Limit && deep.context.path() == path
+}
+
+test "an object passes one below and at max_members, and is refused one above" {
+    assert limit_failure(object_of(2), .{ max_members: 3 }) == .None
+    assert limit_failure(object_of(3), .{ max_members: 3 }) == .None
+    let .Some(wide) = limit_failure(object_of(4), .{ max_members: 3 }) else { assert false; return }
+    assert wide.kind == .Limit && wide.context.path() == "$$"
+}
+
+test "the first invalid path in source order is the one reported" {
+    let value = std.json.Value.parse(r#"[{"ok":1},{"a":1,"a":2},{"b":1,"b":2}]"#)?
+    let .Some(first) = limit_failure(value, .{}) else { assert false; return }
+    assert first.context.path() == "$$[1].a"
+}
