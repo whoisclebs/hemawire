@@ -1,0 +1,46 @@
+namespace derive_model
+
+/// Helpers named by generated code. A consumer may also call them from a manual impl.
+priv fn find(value: std.json.Value, name: str, ctx: derive_model.Context) -> Option<u64> fails { derive_model.Error } {
+    let .Object { keys, values } = value else {
+        fail derive_model.Error { kind: .Type, path: ctx.path.clone() }
+    }
+    if keys.len() != values.len() {
+        fail derive_model.Error { kind: .Syntax, path: ctx.path.clone() }
+    }
+    let found: Option<u64> = .None
+    for i in 0..keys.len() {
+        if keys[i] == name {
+            if found is .Some(_) {
+                fail derive_model.Error { kind: .DuplicateKey, path: ctx.field(name).path.clone() }
+            }
+            found = .Some(i)
+        }
+    }
+    found
+}
+
+pub fn required<T: Model>(value: std.json.Value, name: str, ctx: derive_model.Context) -> T from {} fails { derive_model.Error } {
+    let .Some(i) = find(value, name, ctx)? else {
+        fail derive_model.Error { kind: .Missing, path: ctx.field(name).path.clone() }
+    }
+    let .Object { keys: _, values } = value else {
+        fail derive_model.Error { kind: .Type, path: ctx.path.clone() }
+    }
+    Model.from_value(values[i], ctx.field(name))?
+}
+
+/// An absent key and an explicit `null` both read as `None`.
+pub fn optional<T: Model>(value: std.json.Value, name: str, ctx: derive_model.Context) -> Option<T> from {} fails { derive_model.Error } {
+    let .Some(i) = find(value, name, ctx)? else { return .None }
+    let .Object { keys: _, values } = value else { return .None }
+    Model.from_value(values[i], ctx.field(name))?
+}
+
+pub fn object(keys: Vec<str>, values: Vec<std.json.Value>) -> std.json.Value {
+    let out_keys = std.buf.new<str>()
+    for key in keys { out_keys.push(key.clone()) }
+    let out_values = std.buf.new<std.json.Value>()
+    for value in values { out_values.push(value.clone()) }
+    std.json.Value.Object { keys: move out_keys, values: move out_values }
+}

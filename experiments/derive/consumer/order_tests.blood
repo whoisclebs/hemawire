@@ -1,0 +1,38 @@
+namespace derive_consumer
+
+priv fn decode(source: str) -> Order fails { derive_model.Error, std.json.Bad } {
+    let value = std.json.Value.parse_bytes(std.bytes.of_str(source).view_of())?
+    derive_model.Model.from_value(value, derive_model.Context.root())?
+}
+
+test "generated code reads the renamed field and every digit" {
+    let order = decode(r#"{"id":9007199254740993,"customerName":"Ana, Silva"}"#)?
+    assert order.id == 9007199254740993
+    assert order.customer == "Ana, Silva"
+    assert order.note == .None
+}
+
+test "generated code writes the wire names and reads them back" {
+    let order = Order { id: 18446744073709551615, customer: "João", note: .Some("fragile") }
+    let value = derive_model.Model.to_value(order, derive_model.Context.root())?
+    let .Object { keys, .. } = value else { assert false; return }
+    assert keys.len() == 3
+    assert keys[0] == "id" && keys[1] == "customerName" && keys[2] == "note"
+    let back: Order = derive_model.Model.from_value(value, derive_model.Context.root())?
+    assert back.id == order.id
+    assert back.customer == order.customer
+    assert back.note == .Some("fragile")
+}
+
+test "a missing required field is reported by its wire name" {
+    try {
+        let _ = decode(r#"{"id":1,"customer":"Ana"}"#)?
+        assert false
+    } catch {
+        derive_model.Error { kind, path } => {
+            assert kind == .Missing
+            assert path == "$.customerName"
+        },
+        std.json.Bad { .. } => { assert false },
+    }
+}

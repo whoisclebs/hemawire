@@ -1,0 +1,9 @@
+namespace derive_consumer
+
+@derive(derive_model.Model)
+pub struct Order {
+    pub id: u64
+    @derive_model.Model(rename: "customerName")
+    pub customer: str
+    pub note: Option<str>
+}

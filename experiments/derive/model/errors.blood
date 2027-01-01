@@ -1,0 +1,26 @@
+namespace derive_model
+
+/// A reduced copy of `hemawire.Context` and `hemawire.Error`. Blood resolves a path
+/// dependency only inside one workspace, and this experiment does not edit the root one.
+pub struct Context {
+    path: str,
+}
+
+pub fn Context.root() -> Context {
+    Context { path: "$" }
+}
+
+pub fn Context.field(ctx: Context, name: str) -> Context {
+    let path = ctx.path.clone()
+    path.push(".")
+    path.push(name)
+    Context { path }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Kind { Missing, Type, Range, DuplicateKey, Syntax }
+
+pub struct Error {
+    pub kind: Kind,
+    pub path: str,
+}

@@ -1,0 +1,68 @@
+namespace derive_model
+
+/// The wire name of a field: its `rename`, or its declared name.
+priv fn wire_name(f: std.meta.Field) -> str fails { std.meta.Refused } {
+    let name = std.meta.attr_str(f.attrs, "rename", f.name)?
+    if name == "" {
+        fail std.meta.Refused { field: f.name.clone(), reason: "rename must not be empty" }
+    }
+    name
+}
+
+@budget(max_steps: 200000)
+pub fn derive(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try {
+        std.meta.check_target_non_generic(s, "derive_model.Model")?
+        let .Struct { fields, .. } = std.meta.def_info(s, s.target).shape else {
+            fail std.meta.Refused { field: "", reason: "derive_model.Model supports only structs with named fields" }
+        }
+        let b = std.meta.builder(s)
+        let required_def = std.meta.declared_use(s, "derive_model.required")?
+        let optional_def = std.meta.declared_use(s, "derive_model.optional")?
+        let object_def = std.meta.declared_use(s, "derive_model.object")?
+        let field_def = std.meta.declared_use(s, "derive_model.Context.field")?
+
+        // to_value(x = param 0, ctx = param 1)
+        let x = std.meta.param(mut b, 0)
+        let out_ctx = std.meta.param(mut b, 1)
+        // from_value(value = param 0, ctx = param 1)
+        let value = std.meta.param(mut b, 0)
+        let in_ctx = std.meta.param(mut b, 1)
+
+        let seen: Vec<str> = []
+        let keys: Vec<std.meta.Expr> = []
+        let values: Vec<std.meta.Expr> = []
+        let inits: Vec<std.meta.FieldInit> = []
+        for f in fields {
+            let name = wire_name(f)?
+            for other in seen {
+                if other == name {
+                    fail std.meta.Refused { field: f.name.clone(), reason: "two fields use the wire name `${name}`" }
+                }
+            }
+            seen.push(name.clone())
+
+            let member = f.name.clone()
+            let lit = std.meta.str_lit(mut b, name)
+            let trait_def = s.trait_def
+            keys.push(quote { $lit })
+            values.push(quote { $trait_def.to_value($x.$member, $field_def($out_ctx, $lit))? })
+            let read = if std.meta.is_instance(s, f.ty, "std.Option", 1) {
+                quote { $optional_def($value, $lit, $in_ctx)? }
+            } else {
+                quote { $required_def($value, $lit, $in_ctx)? }
+            }
+            inits.push(std.meta.FieldInit { name: f.name.clone(), value: read })
+        }
+
+        let write = quote { $object_def([..$keys], [..$values]) }
+        let target = s.target
+        let read = quote { $target { ..$inits } }
+        std.meta.emit(b, [
+            std.meta.ImplFn { name: "to_value", overflow: .Default, body: write },
+            std.meta.ImplFn { name: "from_value", overflow: .Default, body: read },
+        ])
+    } catch {
+        std.meta.Refused { field, reason } => .Refuse { field, reason },
+    }
+}

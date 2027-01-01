@@ -1,0 +1,7 @@
+Package {
+    name: "derive_consumer"
+    caps: []
+    deps: [
+        Dep { name: "derive_model", source: .Path { path: "../model" } },
+    ]
+}

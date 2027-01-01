@@ -1,0 +1,7 @@
+namespace derive_consumer
+
+@derive(derive_model.Model)
+pub struct Invalid {
+    @derive_model.Model(rename: "")
+    pub id: u64
+}

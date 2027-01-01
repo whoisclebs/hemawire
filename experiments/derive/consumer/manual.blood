@@ -1,0 +1,66 @@
+namespace derive_consumer
+
+/// The wire shape of `Order`, written by hand with the helpers the generated code calls.
+pub struct ManualOrder {
+    pub id: u64
+    pub customer: str
+    pub note: Option<str>
+}
+
+impl derive_model.Model for ManualOrder {
+    fn to_value(x: Self, ctx: derive_model.Context) -> std.json.Value fails { derive_model.Error } {
+        derive_model.object(
+            ["id", "customerName", "note"],
+            [
+                derive_model.Model.to_value(x.id, ctx.field("id"))?,
+                derive_model.Model.to_value(x.customer, ctx.field("customerName"))?,
+                derive_model.Model.to_value(x.note, ctx.field("note"))?,
+            ],
+        )
+    }
+
+    fn from_value(value: std.json.Value, ctx: derive_model.Context) -> ManualOrder fails { derive_model.Error } {
+        ManualOrder {
+            id: derive_model.required(value, "id", ctx)?,
+            customer: derive_model.required(value, "customerName", ctx)?,
+            note: derive_model.optional(value, "note", ctx)?,
+        }
+    }
+}
+
+/// The deriver refuses generic structs, so this one can only be mapped by hand.
+@derive(Copy)
+pub struct Page<T> {
+    pub first: T
+}
+
+impl<T: derive_model.Model> derive_model.Model for Page<T> {
+    fn to_value(x: Self, ctx: derive_model.Context) -> std.json.Value fails { derive_model.Error } {
+        derive_model.object(["first"], [derive_model.Model.to_value(x.first, ctx.field("first"))?])
+    }
+
+    fn from_value(value: std.json.Value, ctx: derive_model.Context) -> Page<T> fails { derive_model.Error } {
+        Page<T> { first: derive_model.required(value, "first", ctx)? }
+    }
+}
+
+/// `f64` has no `derive_model.Model` impl, so generation fails on this shape. A hand-written
+/// impl of the whole struct can still map the field.
+@derive(Copy)
+pub struct Reading {
+    pub ratio: f64
+}
+
+impl derive_model.Model for Reading {
+    fn to_value(x: Self, _ctx: derive_model.Context) -> std.json.Value fails { derive_model.Error } {
+        derive_model.object(["ratio"], [std.json.Value.from_f64(x.ratio)])
+    }
+
+    fn from_value(value: std.json.Value, ctx: derive_model.Context) -> Reading fails { derive_model.Error } {
+        let found: Option<std.json.Value> = try value.get("ratio")
+        if found is .Some(raw) {
+            if raw.as_f64() is .Some(ratio) { return Reading { ratio } }
+        }
+        fail derive_model.Error { kind: .Type, path: ctx.path.clone() }
+    }
+}
