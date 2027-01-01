@@ -1,0 +1,125 @@
+namespace cross
+
+// Expected results are the files in `examples/fixtures` and `qa/golden`, never the output of the code
+// under test. `run.sh` copies them into the workspace the tests run in.
+
+priv fn load(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.text.from_utf8(std.sys.Fs.read(path)?)?
+}
+
+/// The fixtures as values written by hand, so a reader and a writer cannot agree on a shared mistake.
+priv fn expected() -> Vec<Order> {
+    [
+        Order { id: 9007199254740993, customer: "Ana, Silva", total_cents: 1990 },
+        Order { id: 42, customer: "João", total_cents: 3500 },
+    ]
+}
+
+/// `orders.json` ends in a newline and our writer emits compact JSON without one.
+priv fn expected_json() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    load("examples/fixtures/orders.json")?.trim_end().clone()
+}
+
+test "JSON to model to TOON matches orders.toon byte for byte" {
+    provide { std.sys.SystemFs } {
+        let orders = read_json(load("examples/fixtures/orders.json")?)?
+        assert orders == expected()
+        let table = load("examples/fixtures/orders.toon")?
+        assert !table.ends_with("\n")
+        assert write_toon(orders)? == table
+    }
+}
+
+test "TOON to model to JSON matches orders.json" {
+    provide { std.sys.SystemFs } {
+        let orders = read_toon(load("examples/fixtures/orders.toon")?)?
+        assert orders == expected()
+        assert write_json(orders)? == expected_json()?
+    }
+}
+
+test "the round trip keeps every byte, starting from either format" {
+    provide { std.sys.SystemFs } {
+        let json = expected_json()?
+        let table = load("examples/fixtures/orders.toon")?
+        assert write_json(read_toon(write_toon(read_json(json.clone())?)?)?)? == json
+        assert write_toon(read_json(write_json(read_toon(table.clone())?)?)?)? == table
+    }
+}
+
+test "one changed digit of the ID is detected in JSON" {
+    provide { std.sys.SystemFs } {
+        let text = load("qa/golden/mutations/wrong-digit.json")?
+        assert text != expected_json()?
+        let orders = read_json(text)?
+        assert orders != expected()
+        assert orders[0].id == 9007199254740992
+        assert write_toon(orders)? != load("examples/fixtures/orders.toon")?
+    }
+}
+
+test "one changed digit of the ID is detected in TOON" {
+    provide { std.sys.SystemFs } {
+        let text = load("qa/golden/mutations/wrong-digit.toon")?
+        assert text != load("examples/fixtures/orders.toon")?
+        let orders = read_toon(text)?
+        assert orders != expected()
+        assert orders[0].id == 9007199254740992
+        assert write_json(orders)? != expected_json()?
+    }
+}
+
+test "an ID replaced by text with the same digits is detected in JSON" {
+    provide { std.sys.SystemFs } {
+        let text = load("qa/golden/mutations/id-as-text.json")?
+        assert text != expected_json()?
+        let result = try read_json(text)
+        let .Err(e) = result else { assert false; return }
+        assert e.kind == .Type
+        assert e.context.path() == "$$[0].id"
+        assert e.expected == "u64"
+        assert e.found == "str"
+    }
+}
+
+test "an ID replaced by text with the same digits is detected in TOON" {
+    provide { std.sys.SystemFs } {
+        let text = load("qa/golden/mutations/id-as-text.toon")?
+        assert text != load("examples/fixtures/orders.toon")?
+        let result = try read_toon(text)
+        let .Err(e) = result else { assert false; return }
+        assert e.kind == .Type
+        assert e.context.path() == "$$[0].id"
+        assert e.expected == "u64"
+        assert e.found == "str"
+    }
+}
+
+test "a total that is text fails at the same field in JSON" {
+    provide { std.sys.SystemFs } {
+        let result = try read_json(load("examples/fixtures/bad-type.json")?)
+        let .Err(e) = result else { assert false; return }
+        assert e.kind == .Type
+        assert e.context.path() == "$$[1].total_cents"
+        assert e.found == "str"
+    }
+}
+
+test "a total that is text fails at the same field in TOON" {
+    provide { std.sys.SystemFs } {
+        let result = try read_toon(load("examples/fixtures/bad-type.toon")?)
+        let .Err(e) = result else { assert false; return }
+        assert e.kind == .Type
+        assert e.context.path() == "$$[1].total_cents"
+        assert e.found == "str"
+    }
+}
+
+test "an ID above u64 is a range error, not a rounded number" {
+    provide { std.sys.SystemFs } {
+        let result = try read_json(load("examples/fixtures/out-of-range.json")?)
+        let .Err(e) = result else { assert false; return }
+        assert e.kind == .Range
+        assert e.context.path() == "$$[0].id"
+    }
+}

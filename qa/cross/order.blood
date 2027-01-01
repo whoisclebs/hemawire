@@ -1,0 +1,28 @@
+/// The order model of the fixtures, written by hand so that these tests do not depend on derivation.
+namespace cross
+
+@derive(Eq, Show)
+pub struct Order {
+    pub id: u64
+    pub customer: str
+    pub total_cents: u64
+}
+
+impl hemawire.Model for Order {
+    fn to_value(x: Self, ctx: hemawire.Context) -> std.json.Value fails { hemawire.Error } {
+        hemawire.object(["id", "customer", "total_cents"], [
+            hemawire.to_value(x.id, ctx.field("id"))?,
+            hemawire.to_value(x.customer.clone(), ctx.field("customer"))?,
+            hemawire.to_value(x.total_cents, ctx.field("total_cents"))?,
+        ])
+    }
+
+    fn from_value(value: std.json.Value, ctx: hemawire.Context) -> Order fails { hemawire.Error } {
+        hemawire.deny_unknown(value, ["id", "customer", "total_cents"], ctx)?
+        Order {
+            id: hemawire.required(value, "id", ctx)?,
+            customer: hemawire.required(value, "customer", ctx)?,
+            total_cents: hemawire.required(value, "total_cents", ctx)?,
+        }
+    }
+}
