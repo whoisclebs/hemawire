@@ -1,0 +1,16 @@
+/// One struct read and written once: the smallest program that uses the library.
+namespace build_std_json
+
+@derive(std.Json)
+pub struct Order {
+    pub id: u64
+    pub customer: str
+    pub total_cents: u64
+}
+
+pub fn main() fails { std.sys.IoError, std.json.Bad } {
+    provide { std.sys.Host } {
+        let order = std.json.decode<Order>("{\"id\":9007199254740993,\"customer\":\"Ana\",\"total_cents\":5}")?
+        std.sys.Stdio.write_out(std.json.encode(order))?
+    }
+}

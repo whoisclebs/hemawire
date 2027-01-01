@@ -1,0 +1,6 @@
+Package {
+    name: "build_hemawire_toon"
+    entry: "build_hemawire_toon.main"
+    caps: [.Stdio]
+    deps: [Dep { name: "hemawire" }, Dep { name: "hemawire_toon" }]
+}

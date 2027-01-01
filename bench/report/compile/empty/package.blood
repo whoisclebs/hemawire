@@ -1,0 +1,6 @@
+Package {
+    name: "build_empty"
+    entry: "build_empty.main"
+    caps: [.Stdio]
+    deps: []
+}
