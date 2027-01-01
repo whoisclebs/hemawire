@@ -57,10 +57,11 @@ impl Model for i64 {
 }
 
 /// Any number token is accepted and rounded to the nearest `f64`. Only finite values pass, in
-/// both directions: the standard writer would silently turn the others into `null`.
+/// both directions, unless writing with `ctx.non_finite == .Null`, which gives `null` for NaN and infinity.
 impl Model for f64 {
     fn to_value(x: Self, ctx: Context) -> std.json.Value fails { Error } {
         if !std.f64.is_finite(x) {
+            if ctx.non_finite == .Null { return .Null }
             fail Error { kind: .Range, context: ctx.clone(), expected: "finite f64", found: "non-finite number" }
         }
         std.json.Value.from_f64(x)
