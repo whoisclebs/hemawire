@@ -30,7 +30,8 @@ priv fn model<T: hemawire.Model>(value: std.json.Value, ctx: hemawire.Context, l
     hemawire.from_value<T>(value, ctx)?
 }
 
-/// Write `value` as compact JSON. The tree the model builds is checked as `encode_value` does.
+/// Write `value` as JSON, compact unless `options.indent` is set. The tree the model builds is checked
+/// as `encode_value` does.
 pub fn encode<T: hemawire.Model>(value: T, options: EncodeOptions = EncodeOptions {}) -> str from {} fails { hemawire.Error } {
     let tree = hemawire.to_value(value, .{ format: .Json, non_finite: options.non_finite })?
     encode_value(tree, options)?
