@@ -12,7 +12,8 @@ bench/datasets/run.sh
 ```
 
 The first run fetches the pinned TOON writer. The script tests the generator, writes `bench/datasets/out/`, checks
-every file against [checksums.sha256](datasets/checksums.sha256), then writes `out/record.txt` and `out/bench.json`.
+every file against [checksums.sha256](datasets/checksums.sha256), then writes `out/record.txt` and `out/bench.json`. The two come from separate
+benchmark runs, so their times differ slightly.
 `out/` is not committed. This package is not a member of the root workspace, so CI does not run it.
 
 | Command, inside `bench/datasets/` | What it does |
