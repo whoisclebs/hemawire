@@ -1,0 +1,74 @@
+/// Gate 02: the order fixtures, JSON -> Vec<Order> -> TOON -> Vec<Order>, and the two invalid inputs.
+/// Exits with 1 at the first difference. `run.sh` compares the transcript with `expected-output.txt`.
+namespace smoke_gate
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    try {
+        if round_trip()? && invalid_toon()? && invalid_json()? { 0 } else { 1 }
+    } catch {
+        std.sys.IoError { .. } => 2,
+        std.Malformed { .. } => 2,
+        hemawire.Error { .. } => 1,
+    }
+}
+
+priv fn fixture(name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.read_text("examples/fixtures/$name")?
+}
+
+priv fn say(line: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("$line\n")?
+}
+
+priv fn same(orders: Vec<Order>) -> bool {
+    orders.len() == 2 && orders[0].id == 9007199254740993 && orders[0].customer == "Ana, Silva"
+        && orders[0].total_cents == 1990 && orders[1].id == 42 && orders[1].customer == "João"
+        && orders[1].total_cents == 3500
+}
+
+priv fn round_trip() -> bool needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, hemawire.Error } {
+    let json = fixture("orders.json")?
+    let from_json = hemawire_json.decode<Vec<Order>>(json)?
+    let toon = hemawire_toon.encode<Vec<Order>>(from_json)?
+    say("== orders.json -> Vec<Order> -> TOON")?
+    say(toon)?
+    let expected = fixture("orders.toon")?
+    let from_toon = hemawire_toon.decode<Vec<Order>>(toon)?
+    let back = hemawire_json.encode<Vec<Order>>(from_toon)?
+    say("== TOON -> Vec<Order> -> JSON")?
+    say(back)?
+    let exact = toon == expected
+    let rows = same(from_toon)
+    say("== matches orders.toon byte for byte: $exact")?
+    say("== same rows, IDs, names and cents: $rows")?
+    exact && rows
+}
+
+priv fn report(name: str, error: hemawire.Error) -> str {
+    let place = match error.context.position {
+        .Some(at) => "line ${at.line}, column ${at.column}",
+        .None => "no position",
+    }
+    "$name: ${error.kind} at ${error.context.path()}, $place, expected ${error.expected}, found ${error.found}"
+}
+
+priv fn invalid_toon() -> bool needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed } {
+    let read: std.Result<Vec<Order>, hemawire.Error> =
+        try hemawire_toon.decode<Vec<Order>>(fixture("bad-type.toon")?)
+    let .Err(error) = read else { return false }
+    say(report("bad-type.toon", error))?
+    error.kind == .Type && error.context.path() == "$$[1].total_cents" && error.expected == "u64"
+        && error.found == "str" && error.context.position == .Some(hemawire.Position { line: 3, column: 12 })
+}
+
+priv fn invalid_json() -> bool needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed } {
+    let read: std.Result<Vec<Order>, hemawire.Error> =
+        try hemawire_json.decode<Vec<Order>>(fixture("bad-type.json")?)
+    let .Err(error) = read else { return false }
+    say(report("bad-type.json", error))?
+    error.kind == .Type && error.context.path() == "$$[1].total_cents" && error.expected == "u64"
+        && error.found == "str"
+}

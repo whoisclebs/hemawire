@@ -31,6 +31,7 @@ hemawire (core)
 hemawire_json (json): hemawire
 hemawire_toon (toon): hemawire, toon
 orders (examples): hemawire
+orders_demo (examples/orders): hemawire, hemawire_json, hemawire_toon
 GRAPH
 for member in core json toon; do
     grep -Eq '^[[:space:]]*caps: \[\]$' "$member/package.blood" || { echo "$member must declare caps: []" >&2; exit 1; }
@@ -89,8 +90,8 @@ assert.equal(json.complete, true, 'every JSON case must run')
 assert.equal(json.totals.failed, 0)
 assert.ok(json.totals.passed > 0)
 const toon = read('toon')
-assert.equal(toon.complete, false, 'TOON decoding is pending until it has a reader: update this gate')
-assert.equal(toon.totals.failed, 0, 'a written case differs from the TOON suite')
+assert.equal(toon.complete, false, 'some TOON forms are pending until R3 reads them: update this gate then')
+assert.equal(toon.totals.failed, 0, 'a case differs from the TOON suite')
 assert.ok(toon.totals.passed > 0)
 console.log(`JSON: ${JSON.stringify(json.totals)}`)
 console.log(`TOON: ${JSON.stringify(toon.totals)}`)

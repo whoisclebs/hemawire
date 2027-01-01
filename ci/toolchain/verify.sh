@@ -20,6 +20,8 @@ for member in core json toon examples; do
     blood check "$member" --frozen
     blood test "$member" --frozen
 done
+# The consumer example has no tests. `ci/check.sh` runs it and compares its output.
+blood check examples/orders --frozen
 
 # The consumer declares only the core, so it must not resolve either adapter.
 copy=$(mktemp -d)
@@ -32,7 +34,9 @@ for adapter in hemawire_json hemawire_toon; do
         echo "examples unexpectedly resolved $adapter" >&2
         exit 1
     fi
-    grep -F "outside this package's declared deps" <<<"$output" > /dev/null || {
+    # The refusal has to be about the adapter's name. Blood 0.0.30 words it differently when another member,
+    # here `examples/orders`, does depend on that adapter.
+    grep -F "rejected unbound_name: $adapter" <<<"$output" > /dev/null || {
         echo "$output" >&2
         exit 1
     }

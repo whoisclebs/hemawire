@@ -1,0 +1,6 @@
+Package {
+    name: "smoke_gate"
+    entry: "smoke_gate.main"
+    caps: [.Fs, .Stdio]
+    deps: [Dep { name: "hemawire" }, Dep { name: "hemawire_json" }, Dep { name: "hemawire_toon" }]
+}
