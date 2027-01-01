@@ -171,7 +171,8 @@ fn slot_of(slots: std.Map<str, u64>, key: str) -> Option<u64> {
 fn refuses_duplicates(reader: Reader) -> bool { reader.strict && reader.duplicates == .Reject }
 
 /// Removes the positions recorded below `value`, which is at `path` and about to be replaced, so that an error
-/// in the new value never points into the old one.
+/// in the new value never points into the old one. Nothing is recorded below a path that has no position, so the
+/// walk stops there and never builds more paths than were recorded.
 fn forget(mut reader: Reader, value: std.json.Value, path: str) {
     match value {
         .List(items) => {
@@ -193,10 +194,9 @@ fn forget(mut reader: Reader, value: std.json.Value, path: str) {
 }
 
 priv fn forget_at(mut reader: Reader, value: std.json.Value, path: str) {
+    if !reader.positions.contains(path) { return }
     forget(mut reader, value, path)
-    if reader.positions.contains(path) {
-        let _ = reader.positions.remove(path)
-    }
+    let _ = reader.positions.remove(path)
 }
 
 /// The path under which to record the positions of the member `key` that is about to be read. A value that
