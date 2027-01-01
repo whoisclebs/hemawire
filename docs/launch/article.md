@@ -16,7 +16,8 @@ becomes a table with the field names written once. The complete, tested program 
 
 ## Errors you can act on
 
-A TOON table with text where a number belongs produces this report:
+Errors from a model carry a line and a column in JSON and in TOON. A TOON table with text where a number
+belongs produces this report:
 
 ```text
 toon: Type at $[1].total_cents (line 3, column 12): expected u64, found str
@@ -28,10 +29,11 @@ log. The [guide tests](../guide/tests/guide_tests.blood) pin this line.
 ## What is strict, and what you can change
 
 A field the model does not declare, or a field that appears twice, is an error by default. Each decode call can
-ignore unknown fields, or keep the first or the last of a repeated one.
+ignore unknown fields, or keep the first or the last of a repeated one. On the way out, one rule can name every
+field, JSON can be indented, and NaN and infinity can be written as `null`.
 
 ## What it is not, yet
 
 HemaWire is pre-1.0. Enums with data, `flatten`, generic derived types and incremental reading are not supported.
-It does not claim full TOON conformance, because NaN and infinity fail instead of becoming `null`. Windows is
+It does not claim full TOON conformance, because by default NaN and infinity fail instead of becoming `null`. Windows is
 untested. The [compatibility page](../compatibility/README.md) links each claim to its test.

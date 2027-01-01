@@ -14,5 +14,5 @@ Row:
 Pull request text:
 
 > Adds HemaWire, typed JSON and TOON serialization for Blood. It targets `toon-spec: 4.4` and runs the spec's
-> encode and decode fixtures in CI. One deliberate exception: NaN and infinity raise an error where 4.4 asks for
-> `null`. Evidence: https://github.com/whoisclebs/hemawire/blob/main/docs/compatibility/README.md
+> encode and decode fixtures in CI. One deliberate exception: by default NaN and infinity raise an error where 4.4 asks
+> for `null`, and `non_finite: .Null` writes it. Evidence: https://github.com/whoisclebs/hemawire/blob/main/docs/compatibility/README.md

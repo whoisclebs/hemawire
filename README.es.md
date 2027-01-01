@@ -91,7 +91,7 @@ Package {
             name: "hemawire"
             source: .Git {
                 url: "https://github.com/whoisclebs/hemawire.git"
-                rev: "0d32528c63d1abe0507319f18a009a32221d365d1a72242879f58d7bf283a364"
+                rev: "1a08fbdc49e9466cb6ade676f50cd434246e9b4dd09b1b600cd31049c2d0e925"
                 path: "core"
             }
         },
@@ -99,7 +99,7 @@ Package {
             name: "hemawire_json"
             source: .Git {
                 url: "https://github.com/whoisclebs/hemawire.git"
-                rev: "0d32528c63d1abe0507319f18a009a32221d365d1a72242879f58d7bf283a364"
+                rev: "1a08fbdc49e9466cb6ade676f50cd434246e9b4dd09b1b600cd31049c2d0e925"
                 path: "json"
             }
         },
@@ -107,7 +107,7 @@ Package {
             name: "hemawire_toon"
             source: .Git {
                 url: "https://github.com/whoisclebs/hemawire.git"
-                rev: "0d32528c63d1abe0507319f18a009a32221d365d1a72242879f58d7bf283a364"
+                rev: "1a08fbdc49e9466cb6ade676f50cd434246e9b4dd09b1b600cd31049c2d0e925"
                 path: "toon"
             }
         },
@@ -115,7 +115,7 @@ Package {
 }
 ```
 
-Guarda el código siguiente como `main.blood`. Convierte dos pedidos, señala un campo erróneo y muestra las opciones de lectura.
+Guarda el código siguiente como `main.blood`. Convierte dos pedidos, señala un campo erróneo en los dos formatos y muestra las opciones de nombres, lectura y escritura.
 
 <!-- demo -->
 ```blood
@@ -126,6 +126,13 @@ pub struct Order {
     pub id: u64
     pub customer: str
     pub total_cents: u64
+}
+
+@hemawire.Model(rename_all: "camelCase")
+@derive(hemawire.Model)
+pub struct Reading {
+    pub sensor_id: u64
+    pub last_value: f64
 }
 
 test "convert orders from JSON to a TOON table and back" {
@@ -143,6 +150,10 @@ test "find the wrong field" {
     let wrong = "[2]{id,customer,total_cents}:\n  9007199254740993,\"Ana, Silva\",1990\n  42,João,abc"
     let result: std.Result<Vec<Order>, hemawire.Error> = try hemawire_toon.decode<Vec<Order>>(wrong)
     assert result is .Err(err) && err.report() == "toon: Type at $$[1].total_cents (line 3, column 12): expected u64, found str"
+
+    let quoted = r#"[{"id":42,"customer":"João","total_cents":"3500"}]"#
+    let read: std.Result<Vec<Order>, hemawire.Error> = try hemawire_json.decode<Vec<Order>>(quoted)
+    assert read is .Err(json) && json.report() == "json: Type at $$[0].total_cents (line 1, column 44): expected u64, found str"
 }
 
 test "choose what to do with unknown and repeated fields" {
@@ -153,6 +164,12 @@ test "choose what to do with unknown and repeated fields" {
     let options = hemawire_json.DecodeOptions { unknown: .Ignore, duplicates: .KeepLast }
     let order = hemawire_json.decode<Order>(input, options)?
     assert order.id == 43
+}
+
+test "choose the names and the shape of the output" {
+    let reading = Reading { sensor_id: 9007199254740993, last_value: std.f64.NAN }
+    let text = hemawire_json.encode<Reading>(reading, .{ indent: 2, non_finite: .Null })?
+    assert text == "{\n  \"sensorId\": 9007199254740993,\n  \"lastValue\": null\n}"
 }
 
 test "a repeated ID is an error by default" {
@@ -200,12 +217,23 @@ Cada llamada de lectura recibe sus propias opciones, en JSON y TOON.
 
 TOON también acepta `strict` e `indent`. Con `strict: false`, TOON conserva el último valor de una clave repetida incluso con `.Reject`. La [guía](docs/guide/README.md#repeated-and-unknown-keys) (en inglés) tiene los detalles.
 
+## Elige los nombres y la salida
+
+`@hemawire.Model(rename_all: "camelCase")`, escrito en un struct o enum, nombra todos sus campos o variantes a la vez. Las reglas están en la [página de atributos](docs/attributes.md#one-rule-for-every-name) (en inglés).
+
+| Opción de escritura | Por defecto | Alternativa |
+| --- | --- | --- |
+| `indent`, solo en JSON | `0`, una línea | espacios por nivel, como `2` |
+| `non_finite`, NaN e infinito en JSON y TOON | `.Reject` | `.Null` |
+
+Un `null` escrito así solo se vuelve a leer en un `Option<f64>`.
+
 ## Documentación
 
 - [Reglas de datos y diagnósticos](docs/guide/README.md) (en inglés).
 - [Compatibilidad](docs/compatibility/README.md): lo que se ha probado, con enlaces a las pruebas.
 - [Atributos de campos y enums](docs/attributes.md).
-- Ejemplos: [conversión sin modelo](examples/convert/README.md), [un tipo con su propia regla](examples/custom_type/README.md), [un formato propio](examples/custom_format/README.md).
+- Ejemplos: [conversión sin modelo](examples/convert/README.md), [un tipo con su propia regla](examples/custom_type/README.md), [un formato propio](examples/custom_format/README.md), que aparece con su nombre en los errores.
 
 ## Comunidad
 

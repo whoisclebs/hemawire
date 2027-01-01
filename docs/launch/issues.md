@@ -16,9 +16,9 @@ extra fields using `unknown: .Ignore`, and shows that the default refuses the sa
 
 Done when: both outcomes are tests, and the error of the default names the extra field's path.
 
-## 3. test(examples): check the custom format README against its tests
+## 3. docs(examples): show indented JSON in the conversion example
 
-`examples/custom_format/README.md` says errors from that format report `value`. Pin the full `error.report()` line
-in `lines_tests.blood` and quote it in the README.
+`examples/convert` writes compact JSON. Add one call with `indent: 2` and its output to the program, the expected
+output and the README.
 
-Done when: the test fails if the wording of the report changes.
+Done when: `qa/transcode/run.sh` passes with the indented document in `expected-output.txt`.

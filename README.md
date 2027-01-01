@@ -91,7 +91,7 @@ Package {
             name: "hemawire"
             source: .Git {
                 url: "https://github.com/whoisclebs/hemawire.git"
-                rev: "0d32528c63d1abe0507319f18a009a32221d365d1a72242879f58d7bf283a364"
+                rev: "1a08fbdc49e9466cb6ade676f50cd434246e9b4dd09b1b600cd31049c2d0e925"
                 path: "core"
             }
         },
@@ -99,7 +99,7 @@ Package {
             name: "hemawire_json"
             source: .Git {
                 url: "https://github.com/whoisclebs/hemawire.git"
-                rev: "0d32528c63d1abe0507319f18a009a32221d365d1a72242879f58d7bf283a364"
+                rev: "1a08fbdc49e9466cb6ade676f50cd434246e9b4dd09b1b600cd31049c2d0e925"
                 path: "json"
             }
         },
@@ -107,7 +107,7 @@ Package {
             name: "hemawire_toon"
             source: .Git {
                 url: "https://github.com/whoisclebs/hemawire.git"
-                rev: "0d32528c63d1abe0507319f18a009a32221d365d1a72242879f58d7bf283a364"
+                rev: "1a08fbdc49e9466cb6ade676f50cd434246e9b4dd09b1b600cd31049c2d0e925"
                 path: "toon"
             }
         },
@@ -115,7 +115,7 @@ Package {
 }
 ```
 
-Save this as `main.blood`. It converts two orders, reports a wrong field and shows the decode options.
+Save this as `main.blood`. It converts two orders, reports a wrong field in both formats and shows the options for names, input and output.
 
 <!-- demo -->
 ```blood
@@ -126,6 +126,13 @@ pub struct Order {
     pub id: u64
     pub customer: str
     pub total_cents: u64
+}
+
+@hemawire.Model(rename_all: "camelCase")
+@derive(hemawire.Model)
+pub struct Reading {
+    pub sensor_id: u64
+    pub last_value: f64
 }
 
 test "convert orders from JSON to a TOON table and back" {
@@ -143,6 +150,10 @@ test "find the wrong field" {
     let wrong = "[2]{id,customer,total_cents}:\n  9007199254740993,\"Ana, Silva\",1990\n  42,João,abc"
     let result: std.Result<Vec<Order>, hemawire.Error> = try hemawire_toon.decode<Vec<Order>>(wrong)
     assert result is .Err(err) && err.report() == "toon: Type at $$[1].total_cents (line 3, column 12): expected u64, found str"
+
+    let quoted = r#"[{"id":42,"customer":"João","total_cents":"3500"}]"#
+    let read: std.Result<Vec<Order>, hemawire.Error> = try hemawire_json.decode<Vec<Order>>(quoted)
+    assert read is .Err(json) && json.report() == "json: Type at $$[0].total_cents (line 1, column 44): expected u64, found str"
 }
 
 test "choose what to do with unknown and repeated fields" {
@@ -153,6 +164,12 @@ test "choose what to do with unknown and repeated fields" {
     let options = hemawire_json.DecodeOptions { unknown: .Ignore, duplicates: .KeepLast }
     let order = hemawire_json.decode<Order>(input, options)?
     assert order.id == 43
+}
+
+test "choose the names and the shape of the output" {
+    let reading = Reading { sensor_id: 9007199254740993, last_value: std.f64.NAN }
+    let text = hemawire_json.encode<Reading>(reading, .{ indent: 2, non_finite: .Null })?
+    assert text == "{\n  \"sensorId\": 9007199254740993,\n  \"lastValue\": null\n}"
 }
 
 test "a repeated ID is an error by default" {
@@ -200,12 +217,23 @@ Each decode call takes its own options, in JSON and TOON.
 
 TOON also takes `strict` and `indent`. With `strict: false`, TOON keeps the last value of a repeated key even under `.Reject`. The [guide](docs/guide/README.md#repeated-and-unknown-keys) has the details.
 
+## Choose names and output
+
+`@hemawire.Model(rename_all: "camelCase")`, written on a struct or enum, names all its fields or variants at once. The [attributes page](docs/attributes.md#one-rule-for-every-name) lists the rules.
+
+| Encode option | Default | Alternative |
+| --- | --- | --- |
+| `indent`, JSON only | `0`, one line | spaces per nesting level, such as `2` |
+| `non_finite`, NaN and infinity in JSON and TOON | `.Reject` | `.Null` |
+
+A `null` written this way reads back only into an `Option<f64>`.
+
 ## Documentation
 
 - [Data rules and diagnostics](docs/guide/README.md): numbers, `null`, repeated keys and errors.
 - [Compatibility](docs/compatibility/README.md): what is tested, with links to the tests.
 - [Field attributes and enums](docs/attributes.md).
-- Examples: [convert without a model](examples/convert/README.md), [a type with its own rule](examples/custom_type/README.md), [a format of your own](examples/custom_format/README.md).
+- Examples: [convert without a model](examples/convert/README.md), [a type with its own rule](examples/custom_type/README.md), [a format of your own](examples/custom_format/README.md), which names itself in error reports.
 
 ## Community
 
