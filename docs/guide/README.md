@@ -114,6 +114,14 @@ That is the largest `u64`, and it reads exactly. These three do not.
 `i64` covers `-9223372036854775808` to `9223372036854775807`. `f64` fields round to the nearest value and accept only
 finite results. [Numbers](../numbers.md) has the boundaries for each type.
 
+Writing an `f64` that is NaN or infinite fails with `Range`. To write `null` instead, ask for it on that call, with
+`hemawire_json.encode(value, .{ non_finite: .Null })` or the same option of `hemawire_toon.encode`. The original value
+is lost, and the `null` does not read back into a plain `f64` field: declare it as `Option<f64>`, which reads `None`.
+The option acts in the `f64` model, so a manual model that builds its own number with `std.json.Value.from_f64` already
+writes `null` with or without it. Tests:
+[`non-finite numbers are written as null when the call asks for it`](../../json/typed_tests.blood), and the one with
+the same name [for TOON](../../toon/typed_tests.blood).
+
 Tests: `the numeric domain of u64`, and for `i64` and `f64` the
 [scalar](../../core/scalar_tests.blood) and [number](../../core/number_tests.blood) tests.
 

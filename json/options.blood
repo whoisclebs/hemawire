@@ -9,5 +9,7 @@ pub struct DecodeOptions {
 
 /// `limits.max_bytes` bounds input only, so writing does not apply it.
 pub struct EncodeOptions {
+    /// Read by the typed `encode`. A number in a `std.json.Value` is text and cannot be NaN or infinite.
+    pub non_finite: hemawire.NonFinite = .Reject
     pub limits: hemawire.Limits = hemawire.Limits {}
 }

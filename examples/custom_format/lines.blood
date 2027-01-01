@@ -7,17 +7,19 @@
 ///     list                 followed by the items and then `end`
 ///     object               followed by `key <text>` and a value, any number of times, and then `end`
 ///
-/// It is not a format to use. It reports errors as `format: .Value`, because `hemawire.Format` is a
-/// closed enum without a case for formats of other packages.
+/// It is not a format to use. Its errors carry `format: .Named("lines")`, so `report` starts with
+/// `lines`.
 namespace custom_format
+
+/// The context every error of this format starts from.
+priv fn root() -> hemawire.Context { hemawire.Context { format: .Named("lines") } }
 
 priv fn escape(text: str) -> str {
     text.replace("\\", "\\\\").replace("\n", "\\n")
 }
 
 priv fn syntax(line: u64, expected: str, found: str) -> hemawire.Error {
-    let root = hemawire.Context {}
-    hemawire.Error { kind: .Syntax, context: root.at(line, 1), expected: expected.clone(), found: found.clone() }
+    hemawire.Error { kind: .Syntax, context: root().at(line, 1), expected: expected.clone(), found: found.clone() }
 }
 
 priv fn unescape(text: str, line: u64) -> str fails { hemawire.Error } {
@@ -63,7 +65,7 @@ priv fn write(value: std.json.Value, mut out: Vec<str>) {
 
 /// Write a tree. It is checked first, as the library adapters do.
 pub fn encode_value(value: std.json.Value, limits: hemawire.Limits = hemawire.Limits {}) -> str from {} fails { hemawire.Error } {
-    hemawire.check_tree(value, .{}, limits)?
+    hemawire.check_tree(value, root(), limits)?
     let out: Vec<str> = []
     write(value, mut out)
     std.text.join(out, "\n")
@@ -92,7 +94,7 @@ priv fn read(lines: Vec<str>, mut at: u64, depth: u64, limits: hemawire.Limits) 
         fail syntax(number, "a value", "another line")
     }
     if depth >= limits.max_depth {
-        fail hemawire.Error { kind: .Limit, context: .{}, expected: "at most ${limits.max_depth} levels", found: "deeper input" }
+        fail hemawire.Error { kind: .Limit, context: root(), expected: "at most ${limits.max_depth} levels", found: "deeper input" }
     }
     let keys = std.buf.new<str>()
     let values = std.buf.new<std.json.Value>()
@@ -118,21 +120,21 @@ priv fn read(lines: Vec<str>, mut at: u64, depth: u64, limits: hemawire.Limits) 
 
 /// Read exactly one value. Size, depth, members, number tokens and repeated keys are all checked.
 pub fn decode_value(input: str, limits: hemawire.Limits = hemawire.Limits {}) -> std.json.Value from {} fails { hemawire.Error } {
-    hemawire.check_input(input.len(), .{}, limits)?
+    hemawire.check_input(input.len(), root(), limits)?
     let lines = input.split("\n")
     let at: u64 = 0
     let value = read(lines, mut at, 0, limits)?
     if at != lines.len() {
         fail syntax(at + 1, "the end of the input", "another line")
     }
-    hemawire.check_tree(value, .{}, limits)?
+    hemawire.check_tree(value, root(), limits)?
     value
 }
 
 pub fn decode<T: hemawire.Model>(input: str) -> T from {} fails { hemawire.Error } {
-    hemawire.from_value<T>(decode_value(input)?, .{})?
+    hemawire.from_value<T>(decode_value(input)?, root())?
 }
 
 pub fn encode<T: hemawire.Model>(value: T) -> str from {} fails { hemawire.Error } {
-    encode_value(hemawire.to_value(value, .{})?)?
+    encode_value(hemawire.to_value(value, root())?)?
 }
