@@ -7,7 +7,7 @@ One row per requirement of [TOON 4.4 sections 13.1 and 13.2](https://github.com/
 | --- | --- |
 | pass | Every test listed runs and passes |
 | fail | A reproduction shows behaviour the specification does not allow |
-| pending | Part of the requirement uses a form the reader refuses (R3) |
+| pending | Part of the requirement cannot be checked yet |
 | exception | A deliberate deviation. It does not count as met |
 
 Case IDs such as `E05-quoting` are in [`qa/differential/cases/toon-4.4.json`](../differential/cases/toon-4.4.json) and
@@ -40,15 +40,15 @@ suite runs with `qa/gates/contracts/run.sh`. All results are for Blood 0.0.30 on
 | --- | --- | --- | --- | --- |
 | D1 | Line preparation in the order of section 12 | pass | `D01-order`, `D01-second-bom`, [scan_tests](../../toon/scan_tests.blood) "section 12: ..." | |
 | D2 | Only SP and HTAB are whitespace, tokens trim spaces only | pass | `D02-nbsp`, `D02-trailing-tab` | |
-| D3 | Array and keyed headers per section 6 | **pending** | `D03-delimiters`, `D03-keyed` (pending), `D03-space-before-bracket`, `D03-leading-zero`, `D03-delimiter-mismatch` | Keyed headers and field groups are not read |
-| D4 | Empty arrays in all forms | **pending** | `D04-field`, `D04-root` (pass), `D04-item`, `D04-item-legacy`, `D04-legacy-field`, `D04-legacy-root` (pending) | Only `key: []` and `[]` are read |
-| D5 | Split on the active delimiter only | **pending** | `D05-row` (pass), `D05-inline`, `D05-entry` (pending) | Only table rows are read |
+| D3 | Array and keyed headers per section 6 | pass | `D03-delimiters`, `D03-keyed`, `D03-space-before-bracket`, `D03-leading-zero`, `D03-delimiter-mismatch` | Includes keyed headers and nested field groups |
+| D4 | Empty arrays in all forms | pass | `D04-field`, `D04-root`, `D04-item`, `D04-item-legacy`, `D04-legacy-field`, `D04-legacy-root` | Every form, including the legacy headers |
+| D5 | Split on the active delimiter only | pass | `D05-row`, `D05-inline`, `D05-entry` | Inline arrays, table rows and entry rows |
 | D6 | Unescape per section 7.1 | pass | `D06-escapes`, `D06-unknown`, `D06-short`, `D06-surrogate`, `D06-open`, [scan_tests](../../toon/scan_tests.blood) "section 7.1: ..." | |
 | D7 | Types of unquoted primitives | pass | `D07-literals`, `D07-not-numbers`, `D07-negative-zero`, `D07-large`, `D07-large-cell` | A number keeps its own digits, so no precision is lost |
 | D8 | Any unquoted key is literal | pass | `D08-keys` | |
 | D9 | Every key is an own entry, including `__proto__` | pass | `D09-proto` | Objects are ordered lists of keys, with no prototype |
-| D10 | Every error of section 14, and only the recoveries of 14.4 without `strict` | **pending** | `D10-strict-*`, `D10-lenient-*` | Count and width errors of inline arrays, lists and keyed tables cannot be checked until those forms are read |
-| D11 | Array and key order | **pending** | `D11-order`, `D11-rows` (pass), `D11-keyed` (pending) | |
+| D10 | Every error of section 14, and only the recoveries of 14.4 without `strict` | pass | `D10-strict-*`, `D10-lenient-*` | Also the 158 expected errors of the suite, see [the read cases](../toon-read.md) |
+| D11 | Array and key order | pass | `D11-order`, `D11-rows`, `D11-keyed` | |
 | D12 | Ill-formed UTF-8 in byte input is an error | pass | `D12-ill-formed`, `D12-surrogate-bytes`, `D12-comment`, [scan_tests](../../toon/scan_tests.blood) "section 4: ill-formed UTF-8 is refused where it starts" | |
 | D13 | Document the out-of-range policy and any key-order deviation | pass | [docs/numbers.md](../numbers.md) | A documentation requirement, checked by reading. Tokens are kept as text, and a model fails with `Range`. There is no key-order deviation to record |
 
