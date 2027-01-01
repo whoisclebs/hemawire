@@ -1,0 +1,110 @@
+{
+  "format": "toon",
+  "repository": "self-test",
+  "revision": "local",
+  "commit": "<commit>",
+  "blood": "unknown",
+  "complete": true,
+  "totals": {
+    "passed": 0,
+    "failed": 3,
+    "pending": 0,
+    "informational": 0
+  },
+  "directions": [
+    {
+      "direction": "decode-value",
+      "feature": null,
+      "counts": {
+        "passed": 0,
+        "failed": 1,
+        "pending": 0,
+        "informational": 0
+      },
+      "pass_rate": 0
+    },
+    {
+      "direction": "decode-error",
+      "feature": null,
+      "counts": {
+        "passed": 0,
+        "failed": 1,
+        "pending": 0,
+        "informational": 0
+      },
+      "pass_rate": 0
+    },
+    {
+      "direction": "encode",
+      "feature": null,
+      "counts": {
+        "passed": 0,
+        "failed": 1,
+        "pending": 0,
+        "informational": 0
+      },
+      "pass_rate": 0
+    }
+  ],
+  "features": [
+    {
+      "direction": "decode-value",
+      "feature": "smoke",
+      "counts": {
+        "passed": 0,
+        "failed": 1,
+        "pending": 0,
+        "informational": 0
+      },
+      "pass_rate": 0
+    },
+    {
+      "direction": "decode-error",
+      "feature": "smoke",
+      "counts": {
+        "passed": 0,
+        "failed": 1,
+        "pending": 0,
+        "informational": 0
+      },
+      "pass_rate": 0
+    },
+    {
+      "direction": "encode",
+      "feature": "smoke",
+      "counts": {
+        "passed": 0,
+        "failed": 1,
+        "pending": 0,
+        "informational": 0
+      },
+      "pass_rate": 0
+    }
+  ],
+  "cases": [
+    {
+      "id": "tests/fixtures/decode/smoke.json#0",
+      "direction": "decode-value",
+      "feature": "smoke",
+      "status": "failed",
+      "observed": null,
+      "reason": "decoded value differs"
+    },
+    {
+      "id": "tests/fixtures/decode/smoke.json#1",
+      "direction": "decode-error",
+      "feature": "smoke",
+      "status": "failed",
+      "observed": null,
+      "reason": "accepted an invalid input"
+    },
+    {
+      "id": "tests/fixtures/encode/smoke.json#0",
+      "direction": "encode",
+      "feature": "smoke",
+      "status": "failed",
+      "observed": null,
+      "reason": "output differs from the expected bytes"
+    }
+  ]
+}

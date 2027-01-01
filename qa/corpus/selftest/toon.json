@@ -1,0 +1,28 @@
+{
+  "source": {
+    "repository": "self-test",
+    "revision": "local",
+    "specVersion": "4.4"
+  },
+  "files": [
+    {
+      "path": "tests/fixtures/decode/smoke.json",
+      "sha256": "9229c6cf640b516db3f44b4ab6d2061929d23b4e0e683a42fd29157becd1f504"
+    },
+    {
+      "path": "tests/fixtures/encode/smoke.json",
+      "sha256": "5c13f20b6275f5708057fc2e10a621537463d20165b5434623585fbfe63ee688"
+    }
+  ],
+  "cases": [
+    {
+      "id": "tests/fixtures/decode/smoke.json#0"
+    },
+    {
+      "id": "tests/fixtures/decode/smoke.json#1"
+    },
+    {
+      "id": "tests/fixtures/encode/smoke.json#0"
+    }
+  ]
+}
