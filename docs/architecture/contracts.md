@@ -31,11 +31,18 @@ pub trait Model {
 @derive(Copy, Eq, Show)
 pub enum UnknownFields { Reject, Ignore }
 
+@derive(Copy, Eq, Show)
+pub enum DuplicateKeys { Reject, KeepFirst, KeepLast }
+
+// One member per key, in the place of the first. `.Reject` returns the tree as it is.
+pub fn resolve_duplicates(move value: std.json.Value, duplicates: DuplicateKeys) -> std.json.Value
+
 pub struct Context {
     pub format: Format = .Value
     pub segments: Vec<Segment> = []
     pub position: Option<Position> = .None
     pub unknown: UnknownFields = .Reject      // new. `field` and `index` keep it
+    pub duplicates: DuplicateKeys = .Reject   // `field` and `index` keep it
 }
 
 @derive(Copy, Eq, Show)
@@ -110,6 +117,7 @@ The deriver accepts `rename`, `alias`, `omit_none`, `skip` and declared field de
 ```blood
 pub struct DecodeOptions {
     pub unknown: hemawire.UnknownFields = .Reject
+    pub duplicates: hemawire.DuplicateKeys = .Reject
     pub limits: hemawire.Limits = hemawire.Limits {}
 }
 pub struct EncodeOptions { pub limits: hemawire.Limits = hemawire.Limits {} }
@@ -127,7 +135,8 @@ pub fn encode<T: hemawire.Model>(value: T, options: EncodeOptions = EncodeOption
   position from `Bad.location` when there is one. Errors from the model have no position in 0.1.0.
 - Invalid UTF-8, a byte order mark and lone surrogates are rejected.
 - `decode_value*` keeps repeated keys, as JSON allows them. `encode_value` refuses them. The typed `decode` has to call
-  `check_tree` (J2), so that a repeated key never reaches a model unnoticed.
+  `check_tree` (J2), so that a repeated key never reaches a model unnoticed. Under `duplicates: .KeepFirst` or
+  `.KeepLast` it calls `resolve_duplicates` first.
 
 ## TOON: `hemawire_toon`
 
@@ -139,6 +148,7 @@ pub struct DecodeOptions {
     pub strict: bool = true
     pub indent: u64 = 2
     pub unknown: hemawire.UnknownFields = .Reject
+    pub duplicates: hemawire.DuplicateKeys = .Reject
     pub limits: hemawire.Limits = hemawire.Limits {}
 }
 pub struct EncodeOptions {
@@ -167,7 +177,7 @@ Reader:
 - Records the position from the original line, before trimming or unescaping.
 - `decode` fills a model error that has no position from the entry for its path, or else its nearest ancestor.
 - Never reserves memory from a declared length. `strict: false` applies only the recoveries of TOON 4.4 section 14.4.
-  Under it a repeated key is resolved before the model can see it.
+  Under it, or under `duplicates: .KeepFirst` or `.KeepLast`, a repeated key is resolved before the model can see it.
 
 Writer:
 

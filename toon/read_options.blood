@@ -8,6 +8,10 @@ pub struct DecodeOptions {
     /// Spaces per level of indentation. At least 1.
     pub indent: u64 = 2
     pub unknown: hemawire.UnknownFields = .Reject
+    /// A repeated key or column name. `.Reject` fails when `strict`, and otherwise keeps the last value
+    /// as section 14.4 requires. `.KeepFirst` and `.KeepLast` apply in both modes, so with `strict` they
+    /// accept documents that TOON 4.4 refuses. Dynamic reads apply it too.
+    pub duplicates: hemawire.DuplicateKeys = .Reject
     pub limits: hemawire.Limits = hemawire.Limits {}
 }
 

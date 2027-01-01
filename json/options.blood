@@ -1,8 +1,9 @@
 namespace hemawire_json
 
-/// `unknown` is read by the typed entry points. A dynamic read keeps every member.
+/// `unknown` and `duplicates` are read by the typed entry points. A dynamic read keeps every member.
 pub struct DecodeOptions {
     pub unknown: hemawire.UnknownFields = .Reject
+    pub duplicates: hemawire.DuplicateKeys = .Reject
     pub limits: hemawire.Limits = hemawire.Limits {}
 }
 

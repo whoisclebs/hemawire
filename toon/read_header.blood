@@ -15,6 +15,7 @@ struct FieldList {
 /// A field: a leaf that takes one cell, or a group that builds an object from the cells of its own fields.
 struct Column {
     slot: u64
+    repeated: bool     // an earlier column fills the same slot
     group: Option<FieldList>
 }
 
@@ -165,9 +166,10 @@ priv fn read_fields(reader: Reader, line: Line, mut at: u64, delimiter: u8, nest
             .None => { width += 1 },
         }
         let known: Option<u64> = slot_of(slots, name)
+        let repeated = known is .Some(_)
         let slot = match known {
             .Some(found) => {
-                if reader.strict {
+                if refuses_duplicates(reader) {
                     let path = groups.clone()
                     path.push(.Field(name.clone()))
                     fail reader_error(reader, .DuplicateKey, path, line.number, field.column, "one field", "duplicate")
@@ -187,7 +189,7 @@ priv fn read_fields(reader: Reader, line: Line, mut at: u64, delimiter: u8, nest
                 next
             },
         }
-        columns.push(Column { slot, group: group.clone() })
+        columns.push(Column { slot, repeated, group: group.clone() })
 
         if at >= bytes.len() {
             fail header_error(reader, line, at, "a closed field list", "no closing brace")

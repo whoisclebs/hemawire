@@ -64,7 +64,10 @@ priv fn member(value: std.json.Value, name: str, ctx: Context) -> Option<std.jso
     for i in 0..keys.len() {
         if keys[i] == name {
             if found is .Some(_) {
-                fail Error { kind: .DuplicateKey, context: ctx.field(name), expected: "one field", found: "duplicate" }
+                if ctx.duplicates == .Reject {
+                    fail Error { kind: .DuplicateKey, context: ctx.field(name), expected: "one field", found: "duplicate" }
+                }
+                if ctx.duplicates == .KeepFirst { continue }
             }
             found = .Some(i)
         }

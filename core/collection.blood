@@ -25,7 +25,8 @@ impl<T: Model> Model for Vec<T> {
     }
 }
 
-/// An ordered map with text keys. A repeated key fails, even with equal values.
+/// An ordered map with text keys. A repeated key fails, even with equal values, unless
+/// `ctx.duplicates` keeps one of them. The key stays where it first appeared.
 ///
 /// `std.Map` does not seed its hash. Adapters bound the members of untrusted objects.
 impl<V: Model> Model for std.Map<str, V> {
@@ -48,13 +49,25 @@ impl<V: Model> Model for std.Map<str, V> {
         if keys.len() != values.len() {
             fail Error { kind: .Syntax, context: ctx.clone(), expected: "paired keys and values", found: "malformed object" }
         }
+        // With `.KeepLast` only the last value of a key is decoded, in the place of the first.
+        let last = std.Map.new<str, u64>()
+        if ctx.duplicates == .KeepLast {
+            for i in 0..keys.len() { last.insert(keys[i].clone(), i) }
+        }
         let out = std.Map.new<str, V>()
         for i in 0..keys.len() {
-            let child = ctx.field(keys[i])
             if out.contains(keys[i]) {
-                fail Error { kind: .DuplicateKey, context: child, expected: "one field", found: "duplicate" }
+                if ctx.duplicates == .Reject {
+                    fail Error { kind: .DuplicateKey, context: ctx.field(keys[i]), expected: "one field", found: "duplicate" }
+                }
+                continue
             }
-            out.insert(keys[i].clone(), from_value<V>(values[i], child)?)
+            let at: u64 = i
+            if ctx.duplicates == .KeepLast {
+                let found: std.Result<u64, std.NotFound> = try last.get(keys[i])
+                if found is .Ok(index) { at = index }
+            }
+            out.insert(keys[i].clone(), from_value<V>(values[at], ctx.field(keys[i]))?)
         }
         out
     }

@@ -5,12 +5,13 @@ namespace hemawire_json
 /// Read exactly one document into `T`.
 ///
 /// A repeated key anywhere in the document fails with `DuplicateKey` before the model runs, also
-/// inside members the model never reads. `options.unknown` reaches the model through its context:
-/// derived models, and manual ones that call `hemawire.deny_unknown`, refuse undeclared members
+/// inside members the model never reads. With `options.duplicates` set to `.KeepFirst` or `.KeepLast`,
+/// the model instead sees one member per key, in the place of the first one. `options.unknown` reaches
+/// the model through its context: derived models, and manual ones that call `hemawire.deny_unknown`, refuse undeclared members
 /// unless it is `.Ignore`. Errors from the model carry the path of the field and no position.
 pub fn decode<T: hemawire.Model>(input: str, options: DecodeOptions = DecodeOptions {}) -> T from {} fails { hemawire.Error } {
-    let value = decode_value(input, options)?
-    let ctx = hemawire.Context { format: .Json, unknown: options.unknown }
+    let value = hemawire.resolve_duplicates(decode_value(input, options)?, options.duplicates)
+    let ctx = hemawire.Context { format: .Json, unknown: options.unknown, duplicates: options.duplicates }
     // `decode_value` keeps repeated keys, and a model may look a key up without seeing the second one.
     hemawire.check_tree(value, ctx, options.limits)?
     hemawire.from_value<T>(value, ctx)?
