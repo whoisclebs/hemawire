@@ -96,3 +96,11 @@ test "the delimiter is declared in every header and decides the quotes" {
     assert form_written(json, .Pipe) ==
         "l[2|]: a,b|\"c|d\"\nt[1|]{i|o{s}}:\n  1|\"x\\ty\"\nk[2:|]{n}:\n  u: 1\n  v: 2"
 }
+
+test "an indent of 0 is refused before anything is written" {
+    let result = try encode_value(form_tree("{\"a\":{\"b\":1},\"c\":2}"), EncodeOptions { indent: 0 })
+    let .Err(err) = result else { assert false; return }
+    assert err.kind == .Syntax
+    assert err.context.format == .Toon
+    assert err.expected == "indent of at least 1"
+}
