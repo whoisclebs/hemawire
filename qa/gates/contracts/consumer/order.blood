@@ -1,0 +1,37 @@
+/// A model written by hand against the public core, as a consumer without derivation would.
+namespace gate_consumer
+
+@derive(Eq, Show)
+pub struct Order {
+    pub id: u64
+    pub balance: i64
+    pub customer: str
+    pub tags: Vec<str>
+    pub note: Option<str>
+    pub stock: std.Map<str, u64>
+}
+
+impl hemawire.Model for Order {
+    fn to_value(x: Self, ctx: hemawire.Context) -> std.json.Value fails { hemawire.Error } {
+        hemawire.object(["id", "balance", "customer", "tags", "note", "stock"], [
+            hemawire.to_value(x.id, ctx.field("id"))?,
+            hemawire.to_value(x.balance, ctx.field("balance"))?,
+            hemawire.to_value(x.customer.clone(), ctx.field("customer"))?,
+            hemawire.to_value(x.tags.clone(), ctx.field("tags"))?,
+            hemawire.to_value(x.note.clone(), ctx.field("note"))?,
+            hemawire.to_value(x.stock.clone(), ctx.field("stock"))?,
+        ])
+    }
+
+    fn from_value(value: std.json.Value, ctx: hemawire.Context) -> Order fails { hemawire.Error } {
+        hemawire.deny_unknown(value, ["id", "balance", "customer", "tags", "note", "stock"], ctx)?
+        Order {
+            id: hemawire.required(value, "id", ctx)?,
+            balance: hemawire.required(value, "balance", ctx)?,
+            customer: hemawire.required(value, "customer", ctx)?,
+            tags: hemawire.required(value, "tags", ctx)?,
+            note: hemawire.optional(value, "note", ctx)?,
+            stock: hemawire.required(value, "stock", ctx)?,
+        }
+    }
+}

@@ -1,0 +1,6 @@
+Package {
+    name: "gate_adapter"
+    entry: "gate_adapter.main"
+    caps: [.Env, .Fs]
+    deps: [Dep { name: "hemawire" }, Dep { name: "hemawire_json" }]
+}
