@@ -1,0 +1,5 @@
+Package {
+    name: "properties"
+    caps: []
+    deps: [Dep { name: "hemawire" }, Dep { name: "hemawire_json" }, Dep { name: "hemawire_toon" }]
+}

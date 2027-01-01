@@ -1,0 +1,11 @@
+/// Reduced inputs kept as plain tests, so they run on both engines without a tape. See README.md.
+namespace properties
+
+test "replay: a number that TOON rewrites, inside nested lists" {
+    let value = std.json.Value.parse(r#"[[{"a":{"aa":null,"a":null,"aaaa":10.000000}},[{"":null},{"":"a"},{"":false}],0]]"#)?
+    for strict in [true, false] {
+        let settings = Layout { indent: 2, delimiter: .Comma, strict }
+        assert dynamic_mismatch(value, settings)? == ""
+        assert read_toon(write_toon(value, settings)?, settings)? != value
+    }
+}

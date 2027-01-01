@@ -1,0 +1,233 @@
+/// Typed models with every attribute that changes what is observable, their generators, and the
+/// projection a round trip must give back.
+namespace properties
+
+/// An enum without data is its variant name, in a string.
+@derive(Copy, hemawire.Model)
+pub enum Status {
+    Open,
+    @hemawire.Model(rename: "paid: in full", alias: "paid")
+    Paid,
+    Void,
+}
+
+@derive(hemawire.Model)
+pub struct Leaf {
+    pub id: u64
+    pub delta: i64
+    pub ratio: f64
+    @hemawire.Model(rename: "full name", alias: "name")
+    pub name: str
+    pub flag: bool
+    pub note: Option<str>
+    pub status: Status
+    pub previous: Option<Status>
+    @hemawire.Model(omit_none: true)
+    pub tag: Option<str>
+    pub count: u64 = 7
+    pub label: Option<str> = .Some("new")
+    @hemawire.Model(skip: true)
+    pub local: str = "local"
+}
+
+/// Scalar fields only and nothing omitted, so a list of them is a table.
+@derive(hemawire.Model)
+pub struct Row {
+    pub id: u64
+    pub amount: f64
+    pub code: str
+    pub open: Option<bool>
+}
+
+@derive(hemawire.Model)
+pub struct Tree {
+    pub head: Leaf
+    pub leaves: Vec<Leaf>
+    pub rows: Vec<Row>
+    pub keyed: std.Map<str, Row>
+    pub ids: Vec<Option<u64>>
+    pub grid: Vec<Vec<str>>
+    pub maybe: Option<Leaf>
+}
+
+fn unsigned(mut t: std.Tape) -> u64 {
+    match t.pick(3) {
+        0 => t.pick(10),
+        1 => {
+            let edges: Vec<u64> = [9007199254740992, 9007199254740993, 9223372036854775808, std.u64.MAX]
+            let i = t.pick(edges.len())
+            edges[i]
+        }
+        _ => t.draw<u64>(),
+    }
+}
+
+/// Any finite `f64`, by its bits, with the values that print in unusual ways drawn more often.
+fn finite(mut t: std.Tape) -> f64 {
+    match t.pick(3) {
+        0 => {
+            let edges: Vec<f64> = [0.0, -0.0, 1.0, -1.5, 0.1, 1e21, 1e-7, 1.7976931348623157e308, 5e-324, 9007199254740993.0]
+            let i = t.pick(edges.len())
+            edges[i]
+        }
+        1 => {
+            let n = t.int_span(-1000000, 1000000)
+            n.to_f64() / 1000.0
+        }
+        _ => {
+            let n = std.f64.from_bits(t.draw<u64>())
+            if std.f64.is_finite(n) { n } else { 2.5 }
+        }
+    }
+}
+
+fn maybe_text(mut t: std.Tape) -> Option<str> {
+    if t.bool() { .Some(text(mut t)) } else { .None }
+}
+
+fn status(mut t: std.Tape) -> Status {
+    match t.pick(3) {
+        0 => .Open,
+        1 => .Paid,
+        _ => .Void,
+    }
+}
+
+fn status_view(value: Status) -> str {
+    match value {
+        .Open => "open",
+        .Paid => "paid",
+        .Void => "void",
+    }
+}
+
+pub fn leaf(mut t: std.Tape) -> Leaf {
+    Leaf {
+        id: unsigned(mut t),
+        delta: t.draw<i64>(),
+        ratio: finite(mut t),
+        name: text(mut t),
+        flag: t.bool(),
+        note: maybe_text(mut t),
+        status: status(mut t),
+        previous: if t.bool() { .Some(status(mut t)) } else { .None },
+        tag: maybe_text(mut t),
+        count: unsigned(mut t),
+        label: maybe_text(mut t),
+        local: text(mut t),
+    }
+}
+
+fn row(mut t: std.Tape) -> Row {
+    Row {
+        id: unsigned(mut t),
+        amount: finite(mut t),
+        code: text(mut t),
+        open: if t.bool() { .Some(t.bool()) } else { .None },
+    }
+}
+
+pub fn tree(mut t: std.Tape) -> Tree {
+    let head = leaf(mut t)
+    let leaves = Vec.new<Leaf>()
+    for _ in 0..t.pick(4) {
+        leaves.push(leaf(mut t))
+    }
+    let rows = Vec.new<Row>()
+    for _ in 0..t.pick(4) {
+        rows.push(row(mut t))
+    }
+    let keyed = std.Map.new<str, Row>()
+    for _ in 0..t.pick(4) {
+        let key = text(mut t)
+        if !keyed.contains(key) {
+            keyed.insert(key, row(mut t))
+        }
+    }
+    let ids = Vec.new<Option<u64>>()
+    for _ in 0..t.pick(4) {
+        ids.push(if t.bool() { .Some(unsigned(mut t)) } else { .None })
+    }
+    let grid = Vec.new<Vec<str>>()
+    for _ in 0..t.pick(3) {
+        let line = Vec.new<str>()
+        for _ in 0..t.pick(4) {
+            line.push(text(mut t))
+        }
+        grid.push(line)
+    }
+    let maybe: Option<Leaf> = if t.bool() { .Some(leaf(mut t)) } else { .None }
+    Tree { head, leaves, rows, keyed, ids, grid, maybe }
+}
+
+// The projection: every field a reader can observe, as text, independent of `Model`. A skipped field
+// is left out. Numbers are compared as values, so `-0.0` and `0.0` are the same.
+
+fn number_view(n: f64) -> str {
+    if n == 0.0 { "0" } else { "${std.f64.to_bits(n)}" }
+}
+
+fn option_view(value: Option<str>) -> str {
+    match value {
+        .Some(s) => "some ${quoted(s)}",
+        .None => "none",
+    }
+}
+
+/// Text with its boundaries, so that two different lists of strings never look alike.
+fn quoted(s: str) -> str {
+    let node: std.json.Value = .Str(s.clone())
+    "$node"
+}
+
+pub fn leaf_view(x: Leaf) -> str {
+    let head = "${x.id} ${x.delta} ${number_view(x.ratio)} ${quoted(x.name)} ${x.flag}"
+    let previous = match x.previous {
+        .Some(value) => status_view(value),
+        .None => "none",
+    }
+    "Leaf($head ${status_view(x.status)} $previous ${option_view(x.note)} ${option_view(x.tag)} ${x.count} ${option_view(x.label)})"
+}
+
+fn row_view(x: Row) -> str {
+    let open = match x.open {
+        .Some(b) => "some $b",
+        .None => "none",
+    }
+    "Row(${x.id} ${number_view(x.amount)} ${quoted(x.code)} $open)"
+}
+
+pub fn tree_view(x: Tree) -> str {
+    let out = leaf_view(x.head)
+    for i in 0..x.leaves.len() {
+        out = "$out|${leaf_view(x.leaves[i])}"
+    }
+    out = "$out|rows"
+    for i in 0..x.rows.len() {
+        out = "$out|${row_view(x.rows[i])}"
+    }
+    out = "$out|keyed"
+    let names = x.keyed.keys_view()
+    let entries = x.keyed.values_view()
+    for i in 0..names.len() {
+        out = "$out|${quoted(names[i])}=${row_view(entries[i])}"
+    }
+    out = "$out|ids"
+    for i in 0..x.ids.len() {
+        out = match x.ids[i] {
+            .Some(n) => "$out|$n",
+            .None => "$out|none",
+        }
+    }
+    out = "$out|grid"
+    for i in 0..x.grid.len() {
+        out = "$out|line"
+        for j in 0..x.grid[i].len() {
+            out = "$out|${quoted(x.grid[i][j])}"
+        }
+    }
+    match x.maybe {
+        .Some(inner) => "$out|maybe ${leaf_view(inner)}",
+        .None => "$out|maybe none",
+    }
+}

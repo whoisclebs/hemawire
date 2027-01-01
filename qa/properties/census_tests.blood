@@ -1,0 +1,102 @@
+/// The same properties over fixed seeds, without a runner tape, so they also run on the native engine.
+/// Counts the distinct inputs and which layouts and TOON forms they reached.
+///
+/// To reproduce a failing case, build it with `std.tape.fresh(<seed>)` as the loops here do.
+namespace properties
+
+const DYNAMIC_SEEDS: u64 = 20000
+const TYPED_SEEDS: u64 = 5000
+
+fn reached(mut counts: std.Map<str, u64>, name: str) {
+    let n = counts.lookup(name) ?? 0
+    counts.insert(name.clone(), n + 1)
+}
+
+/// The kinds of TOON header and line in a document.
+fn forms(mut counts: std.Map<str, u64>, text: str) {
+    let lines = text.lines()
+    if lines.len() == 0 { reached(mut counts, "empty document") }
+    let table = false
+    let keyed = false
+    let grouped = false
+    let list_item = false
+    let inline = false
+    for i in 0..lines.len() {
+        let line = lines[i].clone()
+        let header = line.contains("]{") && line.ends_with("}:")
+        if header && line.contains(":]{") { keyed = true }
+        if header && !line.contains(":]{") { table = true }
+        if header && line.contains("group{") { grouped = true }
+        if line.trim().starts_with("- ") { list_item = true }
+        if line.contains("]: ") { inline = true }
+    }
+    if table { reached(mut counts, "table") }
+    if keyed { reached(mut counts, "keyed table") }
+    if grouped { reached(mut counts, "field group") }
+    if list_item { reached(mut counts, "list item") }
+    if inline { reached(mut counts, "inline list") }
+}
+
+fn covered(counts: std.Map<str, u64>, name: str) -> bool {
+    (counts.lookup(name) ?? 0) > 0
+}
+
+test "dynamic census over fixed seeds" {
+    let seen = std.Set.new<str>()
+    let counts = std.Map.new<str, u64>()
+    for seed in 0..DYNAMIC_SEEDS {
+        let t = std.tape.fresh(seed)
+        let settings = layout(mut t)
+        let depth = 1 + t.pick(4)
+        let input = value(mut t, depth)
+        let mismatch = dynamic_mismatch(input, settings)?
+        if mismatch != "" {
+            dbg("seed $seed: $mismatch: $input")
+        }
+        assert mismatch == ""
+        seen.insert("$input")
+        forms(mut counts, write_toon(input, settings)?)
+        reached(mut counts, "indent ${settings.indent}")
+        reached(mut counts, if settings.strict { "strict" } else { "permissive" })
+        reached(mut counts, match settings.delimiter {
+            .Comma => "comma",
+            .Tab => "tab",
+            .Pipe => "pipe",
+        })
+    }
+    let names = counts.keys_view()
+    let totals = counts.values_view()
+    let summary = "seeds $DYNAMIC_SEEDS, distinct ${seen.len()}"
+    for i in 0..names.len() {
+        summary = "$summary, ${names[i]} ${totals[i]}"
+    }
+    dbg(summary)
+    for name in ["table", "keyed table", "field group", "list item", "inline list", "empty document", "comma",
+        "tab", "pipe", "strict", "permissive", "indent 1", "indent 4"] {
+        assert covered(counts, name)
+    }
+}
+
+test "typed census over fixed seeds" {
+    let seen = std.Set.new<str>()
+    for seed in 0..TYPED_SEEDS {
+        let t = std.tape.fresh(seed)
+        let settings = layout(mut t)
+        let start = t.at
+        let model = tree(mut t)
+        let used = t.used_draws()
+        let draws = used.slice(start, used.len())
+        assert tree_view(rebuild(draws)) == tree_view(model)
+        let mismatch = typed_mismatch(draws, settings)?
+        let omission = omission_mismatch(draws, settings)?
+        if mismatch != "" || omission != "" {
+            dbg("seed $seed: $mismatch $omission: ${tree_view(model)}")
+        }
+        assert mismatch == ""
+        assert omission == ""
+        seen.insert(tree_view(model))
+    }
+    let distinct = seen.len()
+    dbg("seeds $TYPED_SEEDS, distinct $distinct")
+    assert distinct == TYPED_SEEDS
+}

@@ -1,0 +1,100 @@
+/// The typed properties: through each typed adapter, and from one format to the other.
+namespace properties
+
+fn json_read(text: str) -> Tree from {} fails { hemawire.Error } {
+    hemawire_json.decode<Tree>(text)?
+}
+
+fn toon_write(value: Tree, layout: Layout) -> str from {} fails { hemawire.Error } {
+    hemawire_toon.encode(value, .{ indent: layout.indent, delimiter: layout.delimiter })?
+}
+
+fn toon_read(text: str, layout: Layout) -> Tree from {} fails { hemawire.Error } {
+    hemawire_toon.decode<Tree>(text, .{ indent: layout.indent, strict: layout.strict })?
+}
+
+/// Every leg starts again from the same draws.
+/// Returns the name of the first leg that differs, or an empty string.
+pub fn typed_mismatch(draws: Vec<u64>, layout: Layout) -> str from {} fails { hemawire.Error } {
+    let expected = tree_view(rebuild(draws))
+    let json = hemawire_json.encode(rebuild(draws))?
+    if tree_view(json_read(json)?) != expected { return "typed JSON round trip" }
+    if hemawire_json.encode(json_read(json)?)? != json { return "typed JSON text is not stable" }
+    let toon = toon_write(rebuild(draws), layout)?
+    if tree_view(toon_read(toon, layout)?) != expected { return "typed TOON round trip" }
+    if toon_write(toon_read(toon, layout)?, layout)? != toon { return "typed TOON text is not stable" }
+    // Typed on one side of the conversion and dynamic on the other, in both directions.
+    let as_toon = write_toon(hemawire_json.decode_value(json)?, layout)?
+    if tree_view(toon_read(as_toon, layout)?) != expected { return "typed JSON to TOON" }
+    let as_json = hemawire_json.encode_value(read_toon(toon, layout)?)?
+    if tree_view(json_read(as_json)?) != expected { return "typed TOON to JSON" }
+    // Typed reader and typed writer across formats.
+    if tree_view(toon_read(toon_write(json_read(json)?, layout)?, layout)?) != expected { return "JSON model to TOON" }
+    if tree_view(json_read(hemawire_json.encode(toon_read(toon, layout)?)?)?) != expected { return "TOON model to JSON" }
+    ""
+}
+
+pub fn rebuild(draws: Vec<u64>) -> Tree {
+    let t = std.Tape.replaying(draws)
+    tree(mut t)
+}
+
+/// `wire` without the keys a writer may leave out and a reader fills in, at every `Leaf`.
+pub fn without_defaults(value: std.json.Value) -> std.json.Value {
+    match value {
+        .Object { keys, values } => {
+            let names = Vec.new<str>()
+            let out = Vec.new<std.json.Value>()
+            for i in 0..keys.len() {
+                let key = keys[i].clone()
+                // `note` has no default, so a missing key reads as `None`, like `tag`.
+                if key == "count" || key == "label" || key == "note" || key == "tag" { continue }
+                let child = if key == "keyed" { values[i].clone() } else { without_defaults(values[i]) }
+                // The older name of `full name` is still read.
+                names.push(if key == "full name" { "name" } else { key })
+                out.push(child)
+            }
+            hemawire.object(names, out)
+        }
+        .List(items) => {
+            let out = std.buf.new<std.json.Value>()
+            for i in 0..items.len() {
+                out.push(without_defaults(items[i]))
+            }
+            .List(out)
+        }
+        .Null => .Null,
+        .Bool(b) => .Bool(b),
+        .Number(raw) => .Number(raw.clone()),
+        .Str(s) => .Str(s.clone()),
+    }
+}
+
+pub fn apply_defaults(mut leaf: Leaf) {
+    leaf.note = .None
+    leaf.tag = .None
+    leaf.count = 7
+    leaf.label = .Some("new")
+}
+
+/// A document with omitted keys reads the same in both formats, with the declared defaults.
+pub fn omission_mismatch(draws: Vec<u64>, layout: Layout) -> str from {} fails { hemawire.Error } {
+    let full = rebuild(draws)
+    apply_defaults(mut full.head)
+    for i in 0..full.leaves.len() {
+        apply_defaults(mut full.leaves[i])
+    }
+    if full.maybe is .Some(_) {
+        let other = rebuild(draws)
+        if move other.maybe is .Some(inner) {
+            let changed = inner
+            apply_defaults(mut changed)
+            full.maybe = .Some(changed)
+        }
+    }
+    let expected = tree_view(full)
+    let wire = without_defaults(hemawire.to_value(rebuild(draws), .{ format: .Json })?)
+    if tree_view(json_read(hemawire_json.encode_value(wire)?)?) != expected { return "defaults from JSON" }
+    if tree_view(toon_read(write_toon(wire, layout)?, layout)?) != expected { return "defaults from TOON" }
+    ""
+}
