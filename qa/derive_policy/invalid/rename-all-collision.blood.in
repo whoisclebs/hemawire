@@ -1,0 +1,6 @@
+@hemawire.Model(rename_all: "camelCase")
+@derive(hemawire.Model)
+pub struct Invalid {
+    pub user_id: u64
+    pub userId: u64
+}

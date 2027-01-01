@@ -9,7 +9,7 @@ You do not need to know how the HemaWire repository is organized.
 
 | Install form | Status |
 | --- | --- |
-| Git dependency pinned to a commit, `rev: "a8800a2ccfa6736b47ed3d3ccf07081bb09fc71828418b108ba7c6e13b926695"` | Tested from a new directory on Linux x86-64 |
+| Git dependency pinned to a commit, `rev: "42078f4c678e07b742a54c60c2604b3d5922103b5205b6e676e80f41384cb423"` | Tested from a new directory on Linux x86-64 |
 | Git tag or package registry | Not available, there is no release yet |
 | `branch: "main"` or a local `.Path` dependency for the adapters | Not tested here |
 
@@ -39,7 +39,7 @@ Package {
             name: "hemawire"
             source: .Git {
                 url: "https://github.com/whoisclebs/hemawire.git"
-                rev: "a8800a2ccfa6736b47ed3d3ccf07081bb09fc71828418b108ba7c6e13b926695"
+                rev: "42078f4c678e07b742a54c60c2604b3d5922103b5205b6e676e80f41384cb423"
                 path: "core"
             }
         },
@@ -47,7 +47,7 @@ Package {
             name: "hemawire_json"
             source: .Git {
                 url: "https://github.com/whoisclebs/hemawire.git"
-                rev: "a8800a2ccfa6736b47ed3d3ccf07081bb09fc71828418b108ba7c6e13b926695"
+                rev: "42078f4c678e07b742a54c60c2604b3d5922103b5205b6e676e80f41384cb423"
                 path: "json"
             }
         },
@@ -55,7 +55,7 @@ Package {
             name: "hemawire_toon"
             source: .Git {
                 url: "https://github.com/whoisclebs/hemawire.git"
-                rev: "a8800a2ccfa6736b47ed3d3ccf07081bb09fc71828418b108ba7c6e13b926695"
+                rev: "42078f4c678e07b742a54c60c2604b3d5922103b5205b6e676e80f41384cb423"
                 path: "toon"
             }
         },
@@ -127,10 +127,8 @@ Declare `hemawire` and the adapter you need, both at the same `rev`. The other a
 
   ```text
   [{"id":9007199254740993,"customer":"Ana, Silva","total_cents":1990}]
-  json: Type at $[0].total_cents: expected u64, found str
+  json: Type at $[0].total_cents (line 1, column 44): expected u64, found str
   ```
-
-  An error from the model has no line or column in JSON.
 - TOON: [examples/consumer/toon-only](../../examples/consumer/toon-only). It prints:
 
   ```text

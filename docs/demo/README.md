@@ -28,7 +28,7 @@ blood run shop.main
 ## Real output
 
 From `blood run shop.main`, Blood 0.0.30 on Linux x86-64, HemaWire at
-`a8800a2ccfa6736b47ed3d3ccf07081bb09fc71828418b108ba7c6e13b926695`.
+`42078f4c678e07b742a54c60c2604b3d5922103b5205b6e676e80f41384cb423`.
 
 ```text
 [2]{id,customer,total_cents}:
