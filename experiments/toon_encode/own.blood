@@ -1,0 +1,102 @@
+/// Path C: a narrow writer of our own over the ordered DOM. It covers a root array of scalars or of
+/// flat objects, and nothing else, to size the work of not reusing an encoder.
+namespace toon_encode
+
+/// `.None` for a shape outside the prototype.
+pub fn encode_own(value: std.json.Value) -> Option<str> {
+    let .List(items) = value else { return .None }
+    if items.len() == 0 { return .Some("[]") }
+    for row in 0..items.len() {
+        if items[row] is .Object { keys, .. } && repeats(keys) { return .None }
+    }
+    let out = "[${items.len()}]"
+    if items[0] is .Object { keys: names, .. } {
+        if names.len() == 0 { return .None }
+        if uniform(items, names) {
+            out.push("{")
+            for i in 0..names.len() {
+                if i > 0 { out.push(",") }
+                out.push(bare(names[i])?)
+            }
+            out.push("}:")
+            for row in 0..items.len() {
+                out.push("\n  ")
+                for i in 0..names.len() {
+                    if i > 0 { out.push(",") }
+                    out.push(scalar(member(items[row], names[i])?)?)
+                }
+            }
+            return .Some(out)
+        }
+        // Mixed rows: the list form of section 9.4, for flat objects.
+        out.push(":")
+        for row in 0..items.len() {
+            let .Object { keys, values } = items[row] else { return .None }
+            if keys.len() == 0 { return .None }
+            for i in 0..keys.len() {
+                out.push(if i == 0 { "\n  - " } else { "\n    " })
+                out.push(bare(keys[i])?)
+                out.push(": ")
+                out.push(scalar(values[i])?)
+            }
+        }
+        return .Some(out)
+    }
+    out.push(": ")
+    for i in 0..items.len() {
+        if i > 0 { out.push(",") }
+        out.push(scalar(items[i])?)
+    }
+    .Some(out)
+}
+
+priv fn repeats(keys: buf<str>) -> bool {
+    for i in 0..keys.len() {
+        for j in (i + 1)..keys.len() {
+            if keys[i] == keys[j] { return true }
+        }
+    }
+    false
+}
+
+/// Every row is an object with exactly these names, in any order, holding scalars.
+priv fn uniform(items: buf<std.json.Value>, names: buf<str>) -> bool {
+    for row in 0..items.len() {
+        let .Object { keys, .. } = items[row] else { return false }
+        if keys.len() != names.len() { return false }
+        for i in 0..names.len() {
+            let .Some(value) = member(items[row], names[i]) else { return false }
+            if scalar(value) is .None { return false }
+        }
+    }
+    true
+}
+
+priv fn member(row: std.json.Value, name: str) -> Option<std.json.Value> {
+    let .Object { keys, values } = row else { return .None }
+    for i in 0..keys.len() {
+        if keys[i] == name { return .Some(values[i].clone()) }
+    }
+    .None
+}
+
+/// Only keys that need no quotes, to keep the prototype small.
+priv fn bare(key: str) -> Option<str> {
+    let bytes: [u8] = key
+    if bytes.len() == 0 { return .None }
+    for i in 0..bytes.len() {
+        if !(std.text.is_ascii_alpha(bytes[i]) || bytes[i] == '_') { return .None }
+    }
+    .Some(key.clone())
+}
+
+/// A primitive cell. Strings go through toon-blood, whose quoting rules are not rewritten here.
+priv fn scalar(value: std.json.Value) -> Option<str> {
+    match value {
+        .Null => .Some("null")
+        .Bool(on) => .Some(if on { "true" } else { "false" })
+        .Number(n) => canonical_number(n.text)
+        .Str(text) => .Some(toon.encode(.Text(text.clone())))
+        _ => .None
+    }
+}

@@ -1,0 +1,47 @@
+/// The 160 encode cases of TOON 4.4, which `run.sh` copies into `fixtures/` from the pinned commit.
+namespace toon_encode
+
+priv fn field(value: std.json.Value, name: str) -> Option<std.json.Value> {
+    let .Object { keys, values } = value else { return .None }
+    for i in 0..keys.len() {
+        if keys[i] == name { return .Some(values[i].clone()) }
+    }
+    .None
+}
+
+priv fn text_field(value: std.json.Value, name: str) -> str {
+    if field(value, name) is .Some(.Str(text)) { text.clone() } else { "" }
+}
+
+priv fn options_of(case: std.json.Value) -> toon.EncodeOptions {
+    let options = field(case, "options") ?? .Null
+    let name = text_field(options, "delimiter")
+    let delimiter: toon.Delimiter = if name == "\t" { .Tab } else if name == "|" { .Pipe } else { .Comma }
+    let indent: u64 = 2
+    if field(options, "indentSize") is .Some(.Number(n)) { indent = std.num.parse_u64(n.text) ?? 2 }
+    toon.EncodeOptions { indent_size: indent, delimiter }
+}
+
+test "reused writer runs the 160 encode cases" {
+    provide { std.sys.SystemFs } {
+        let ran: u64 = 0
+        let failed: u64 = 0
+        for file in std.sys.Fs.list("fixtures")? {
+            let doc = parse_dom(std.sys.Fs.read_text("fixtures/${file.name}")?)?
+            let .Some(.List(cases)) = field(doc, "tests") else { continue }
+            for i in 0..cases.len() {
+                ran += 1
+                let input = field(cases[i], "input") ?? .Null
+                let got = try { toon.encode(to_toon(input)?, options_of(cases[i])) }
+                let matches = if got is .Ok(text) { text == text_field(cases[i], "expected") } else { false }
+                if !matches {
+                    failed += 1
+                    dbg("${file.name}#$i ${text_field(cases[i], "name")}")
+                }
+            }
+        }
+        dbg("reused: ran $ran, failed $failed")
+        assert ran == 160
+        assert failed == 0
+    }
+}

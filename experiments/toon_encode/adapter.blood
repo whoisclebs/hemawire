@@ -1,0 +1,34 @@
+/// Path B: reuse the toon-blood writer and hand it each number as ready-made text.
+namespace toon_encode
+
+@derive(Copy, Eq, Show)
+pub enum AdapterError { BadNumber, DuplicateKey }
+
+/// Builds a `toon.Value` that never holds an `f64`.
+pub fn to_toon(value: std.json.Value) -> toon.Value fails { AdapterError } {
+    match value {
+        .Null => .Null
+        .Bool(on) => .Bool(on)
+        .Str(text) => .Text(text.clone())
+        .Number(n) => {
+            let .Some(text) = canonical_number(n.text) else { fail .BadNumber }
+            try { toon.raw_string(text)? } catch { toon.CommentLine { .. } => fail .BadNumber }
+        }
+        .List(items) => {
+            let out: Vec<toon.Value> = []
+            for i in 0..items.len() { out.push(to_toon(items[i])?) }
+            .Array(out)
+        }
+        .Object { keys, values } => {
+            let out: Map<str, toon.Value> = Map.new()
+            for i in 0..keys.len() {
+                // A map would keep only the last of two equal keys.
+                if out.contains(keys[i]) { fail .DuplicateKey }
+                out.insert(keys[i].clone(), to_toon(values[i])?)
+            }
+            .Object(out)
+        }
+    }
+}
+
+pub fn encode_reused(value: std.json.Value) -> str fails { AdapterError } { toon.encode(to_toon(value)?) }

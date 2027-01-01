@@ -1,0 +1,85 @@
+/// Path A is toon-blood as published, B its writer behind our adapter, C our own narrow writer.
+namespace toon_encode
+
+priv fn upstream(json: str) -> str fails { std.json.Bad } { toon.encode(toon.Value.from_json(json)?) }
+
+priv fn reused(json: str) -> str fails { std.json.Bad, AdapterError } { encode_reused(parse_dom(json)?)? }
+
+priv fn own(json: str) -> str fails { std.json.Bad } { encode_own(parse_dom(json)?) ?? "unsupported" }
+
+test "only the upstream path rounds or drops digits" {
+    // input, upstream (through f64), exact
+    let cases = [
+        ("9007199254740993", "9007199254740992", "9007199254740993"),
+        ("-9223372036854775808", "-9223372036854776000", "-9223372036854775808"),
+        ("18446744073709551615", "18446744073709552000", "18446744073709551615"),
+        ("18446744073709551616", "18446744073709552000", "18446744073709551616"),
+        ("0.1000000000000000000001", "0.1", "0.1000000000000000000001"),
+        ("123456789.123456789", "123456789.12345679", "123456789.123456789"),
+        ("1e400", "null", "1e+400"),
+        ("1e-400", "0", "1e-400"),
+        ("-0", "0", "0"),
+        ("1.50", "1.5", "1.5"),
+        ("1E3", "1000", "1000"),
+        ("0.000001", "0.000001", "0.000001"),
+        ("1e-7", "1e-7", "1e-7"),
+        ("100000000000000000000", "100000000000000000000", "100000000000000000000"),
+        ("1e21", "1e+21", "1e+21"),
+    ]
+    for (input, rounded, exact) in cases {
+        let json = "[$input]"
+        assert upstream(json)? == "[1]: $rounded"
+        assert reused(json)? == "[1]: $exact"
+        assert own(json)? == "[1]: $exact"
+    }
+}
+
+test "the order table keeps its id only when f64 is avoided" {
+    let json = r#"[{"id":9007199254740993,"customer":"Ana, Silva","total_cents":1990},{"id":42,"customer":"João","total_cents":3500}]"#
+    let table = "[2]{id,customer,total_cents}:\n  9007199254740993,\"Ana, Silva\",1990\n  42,João,3500"
+    assert reused(json)? == table
+    assert own(json)? == table
+    assert upstream(json)? == "[2]{id,customer,total_cents}:\n  9007199254740992,\"Ana, Silva\",1990\n  42,João,3500"
+}
+
+test "both writers pick the same form for flat rows" {
+    // A table follows the first row's key order; values of different types still fit a column.
+    for (json, want) in [
+        (r#"[{"a":1,"b":2},{"b":3,"a":4}]"#, "[2]{a,b}:\n  1,2\n  4,3"),
+        (r#"[{"a":1},{"a":"x"},{"a":null}]"#, "[3]{a}:\n  1\n  x\n  null"),
+        (r#"[{"a":1,"b":2},{"a":3}]"#, "[2]:\n  - a: 1\n    b: 2\n  - a: 3"),
+    ] {
+        assert reused(json)? == want
+        assert own(json)? == want
+    }
+}
+
+test "shapes outside the own prototype" {
+    for (json, want) in [
+        (r#"[{"id":1,"c":{"n":"a"}},{"id":2,"c":{"n":"b"}}]"#, "[2]{id,c{n}}:\n  1,a\n  2,b"),
+        (r#"[{"a":[1,2]}]"#, "[1]:\n  - a[2]: 1,2"),
+        (r#"[{}]"#, "[1]:\n  -"),
+        (r#"{"o":[{"id":1},{"id":2}]}"#, "o[2]{id}:\n  1\n  2"),
+    ] {
+        assert reused(json)? == want
+        assert own(json)? == "unsupported"
+    }
+}
+
+test "a repeated key is lost upstream and refused by the adapter" {
+    let json = r#"[{"id":42,"id":43}]"#
+    assert upstream(json)? == "[1]{id}:\n  43"
+    let dom = parse_dom(json)?
+    let result = try { encode_reused(dom)? }
+    assert result is .Err(AdapterError.DuplicateKey)
+    assert own(json)? == "unsupported"
+}
+
+test "the number rewriter refuses what is not a JSON number" {
+    for text in ["", "01", "1.", ".5", "+1", "NaN", "1e99999999999999999999", "\"1\"", " 1", "1 ", "1\n"] {
+        assert canonical_number(text) is .None
+    }
+    assert canonical_number("12.5e-8") == .Some("1.25e-7")
+    assert canonical_number("-1200e18") == .Some("-1.2e+21")
+    assert canonical_number("0.00e9") == .Some("0")
+}
