@@ -27,6 +27,8 @@ echo "== dependency graph"
 blood pkg fetch
 # The exact edges of docs/architecture/contracts.md. A new edge or a cycle fails here.
 diff <(blood pkg graph --frozen) - <<'GRAPH'
+custom_format (examples/custom_format): hemawire
+custom_type (examples/custom_type): hemawire, hemawire_json, hemawire_toon
 hemawire (core)
 hemawire_json (json): hemawire
 hemawire_toon (toon): hemawire, toon

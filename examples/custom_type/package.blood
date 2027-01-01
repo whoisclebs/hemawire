@@ -1,0 +1,6 @@
+// An identifier with its own rule, written by hand against `hemawire.Model` and read through both adapters.
+Package {
+    name: "custom_type"
+    caps: []
+    deps: [Dep { name: "hemawire" }, Dep { name: "hemawire_json" }, Dep { name: "hemawire_toon" }]
+}

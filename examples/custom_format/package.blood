@@ -1,0 +1,6 @@
+// A small test format outside the library. It depends on the core alone: no adapter, no TOON writer.
+Package {
+    name: "custom_format"
+    caps: []
+    deps: [Dep { name: "hemawire" }]
+}
