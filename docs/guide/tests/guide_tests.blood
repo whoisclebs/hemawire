@@ -16,6 +16,13 @@ pub struct Profile {
     pub nickname: Option<str>
 }
 
+@derive(hemawire.Model)
+pub struct Contact {
+    pub name: str
+    @hemawire.Model(omit_none: true)
+    pub nickname: Option<str>
+}
+
 /// A `u64` that travels as a string, for consumers that read every number as a double.
 pub struct OrderId {
     pub value: u64
@@ -136,6 +143,8 @@ test "null and missing in derived models" {
     assert hemawire_json.decode<Profile>(explicit)?.nickname == .None
     // `None` is written as `null`.
     assert hemawire_json.encode<Profile>(hemawire_json.decode<Profile>(missing)?)? == explicit
+    // `omit_none` leaves the key out instead.
+    assert hemawire_json.encode<Contact>(hemawire_json.decode<Contact>(explicit)?)? == missing
 
     let null_name = r#"{"name":null}"#
     assert json_error<Profile>(null_name) == (.Type, "$$.name", "str", "null")

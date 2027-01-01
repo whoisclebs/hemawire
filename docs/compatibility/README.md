@@ -23,7 +23,7 @@ conformance to JSON or TOON as a whole. The [guide](../guide/README.md) explains
 | One-line report of an error, `error.report()` | Tested | Tested | [error tests](../../core/error_tests.blood) |
 | Line and column in errors from a model | Not planned for 0.1.0 | Tested | `a wrong field is reported and can be corrected` |
 | Reading TOON lists, keyed tables and field groups | | **Planned** ([#31](https://github.com/whoisclebs/hemawire/issues/31)). Refused today | `a TOON list can be written but not yet read` |
-| Alias, default, skip and omitting `None` on derived fields | **Planned** ([#28](https://github.com/whoisclebs/hemawire/issues/28)) | **Planned** | |
+| [Alias, default, skip and omitting `None`](../attributes.md) on derived fields | Tested | Tested through the shared models | [derive policy](../../qa/derive_policy/consumer/policy_tests.blood) |
 | Unit enums in derived models | **Planned** ([#36](https://github.com/whoisclebs/hemawire/issues/36)) | **Planned** | |
 | Converting between formats without a model | **Planned** as a demonstrated path ([#37](https://github.com/whoisclebs/hemawire/issues/37)) | **Planned** | |
 
@@ -34,7 +34,7 @@ The TOON counts are the ones recorded in [gate 02](../gates/02.md), and the JSON
 
 | Suite | Result | Still to do |
 | --- | --- | --- |
-| TOON encode | 160 pass, 0 fail, 0 pending | Choosing the output form ([#29](https://github.com/whoisclebs/hemawire/issues/29)) |
+| TOON encode | 160 pass, 0 fail, 0 pending | |
 | TOON decode, values | 132 pass, 0 fail, 114 pending | [#31](https://github.com/whoisclebs/hemawire/issues/31) |
 | TOON decode, errors | 83 pass, 0 fail, 75 pending | [#31](https://github.com/whoisclebs/hemawire/issues/31) |
 | JSONTestSuite | 95 of 95 accept and 188 of 188 reject pass. Of 35 implementation-defined cases, 10 are accepted and 25 rejected | |

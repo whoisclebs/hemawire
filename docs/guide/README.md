@@ -185,10 +185,14 @@ An `Option` field is `None` whether its key is missing or holds `null`.
 {"name":"Ana","nickname":null}
 ```
 
-Writing `None` produces `null`, so the first document is written back as the second. A derived model has no setting to
-leave the key out yet.
+Writing `None` produces `null`, so the first document is written back as the second. With
+`@hemawire.Model(omit_none: true)` on the field, `None` leaves the key out, and the second document is written back as
+the first.
 
-A field that is not an `Option` needs a value.
+A field can also declare a default, which replaces only a missing key. [Field attributes](../attributes.md) lists
+defaults, `rename`, `alias` and `skip`.
+
+A field that is not an `Option` and has no default needs a value.
 
 ```json
 {"name":null}

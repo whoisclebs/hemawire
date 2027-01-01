@@ -9,7 +9,7 @@ O [guia completo](README.md), em inglês, traz os exemplos em JSON e TOON. Cada 
 | Erro por campo | O erro traz categoria, caminho, tipo esperado e encontrado. No TOON traz também linha e coluna | `a wrong field is reported and can be corrected` |
 | Números | Inteiros nunca passam por `f64`. Fora da faixa dá `Range`. Fração em campo inteiro dá `Type` | `the numeric domain of u64` |
 | IDs no JavaScript | Acima de `2^53 − 1`, envie como texto, com um tipo próprio escrito à mão | `an ID above 2^53 - 1 travels as a string` |
-| `null` e ausência | Em `Option`, os dois viram `None`, e `None` é escrito como `null`. Nos demais campos são erro | `null and missing in derived models` |
+| `null` e ausência | Em `Option`, os dois viram `None`, e `None` é escrito como `null`, ou omitido com `omit_none`. Nos demais campos são erro, e um padrão cobre só a ausência | `null and missing in derived models` |
 | Chaves repetidas | Recusadas. Só o TOON com `strict: false` fica com o último valor | `repeated and unknown keys` |
 | Chaves desconhecidas | Recusadas em modelos derivados, a não ser com `unknown: .Ignore` | `repeated and unknown keys` |
 | Equivalência | Vale o valor, não a grafia. A ordem das chaves não muda um modelo derivado | `equivalence is by value, not by spelling` |
