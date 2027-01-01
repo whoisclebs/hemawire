@@ -1,0 +1,6 @@
+Package {
+    name: "json_probe"
+    entry: "json_probe.main"
+    caps: [.Env, .Fs, .Stdio]
+    deps: [Dep { name: "hemawire" }, Dep { name: "hemawire_json" }]
+}

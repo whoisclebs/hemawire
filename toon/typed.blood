@@ -16,7 +16,7 @@ pub fn decode<T: hemawire.Model>(input: str, options: DecodeOptions = DecodeOpti
     let read: std.Result<T, hemawire.Error> = try hemawire.from_value<T>(document.value.clone(), ctx)
     match read {
         .Ok(model) => model,
-        .Err(error) => fail located(error, document.positions),
+        .Err(error) => fail error.locate(document.positions),
     }
 }
 
@@ -25,26 +25,4 @@ pub fn decode<T: hemawire.Model>(input: str, options: DecodeOptions = DecodeOpti
 pub fn encode<T: hemawire.Model>(value: T, options: EncodeOptions = EncodeOptions {}) -> str from {} fails { hemawire.Error } {
     let tree = hemawire.to_value(value, .{ format: .Toon })?
     encode_value(tree, options)?
-}
-
-/// Gives a model error the position recorded for its path, or for the nearest ancestor that has one. A position
-/// that the model set itself is kept.
-fn located(error: hemawire.Error, positions: std.Map<str, hemawire.Position>) -> hemawire.Error {
-    if error.context.position is .Some(_) { return error.clone() }
-    let segments = error.context.segments.clone()
-    while true {
-        let prefix = hemawire.Context { segments: segments.clone() }
-        if position_of(positions, prefix.path()) is .Some(at) {
-            let context = error.context.at(at.line, at.column)
-            return hemawire.Error { context, ..error.clone() }
-        }
-        if segments.is_empty() { break }
-        let popped: std.Result<hemawire.Segment, std.NotFound> = try segments.pop()
-        assert popped.is_ok()
-    }
-    error.clone()
-}
-
-fn position_of(positions: std.Map<str, hemawire.Position>, path: str) -> Option<hemawire.Position> {
-    try { .Some(positions.get(path)?) } catch { std.NotFound { .. } => .None }
 }

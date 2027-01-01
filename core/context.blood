@@ -3,12 +3,6 @@ namespace hemawire
 @derive(Copy, Eq, Show)
 pub enum Format { Value, Json, Toon }
 
-@derive(Eq, Show)
-pub enum Segment {
-    Field { name: str }
-    Index { index: u64 }
-}
-
 /// One-based line and byte column in the original source.
 @derive(Copy, Eq, Show, std.Json)
 pub struct Position {
@@ -45,29 +39,4 @@ pub fn Context.index(ctx: Context, index: u64) -> Context {
 pub fn Context.at(ctx: Context, line: u64, column: u64) -> Context
     requires line > 0 && column > 0 {
     Context { position: .Some(Position { line, column }), ..ctx.clone() }
-}
-
-priv fn simple_name(name: str) -> bool {
-    let bytes: [u8] = name
-    for i in 0..bytes.len() {
-        let c = bytes[i]
-        if c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') { continue }
-        if i == 0 || c < '0' || c > '9' { return false }
-    }
-    !name.is_empty()
-}
-
-/// Render only at the diagnostic boundary, quoting keys that would be ambiguous.
-pub fn Context.path(ctx: Context) -> str {
-    let out = "$$"
-    for part in ctx.segments {
-        match part {
-            .Index(i) => out.push("[$i]"),
-            .Field(name) => {
-                if simple_name(name) { out.push(".$name") }
-                else { out.push("[${std.json.encode(name)}]") }
-            },
-        }
-    }
-    out
 }
