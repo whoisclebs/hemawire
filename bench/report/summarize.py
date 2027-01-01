@@ -78,11 +78,21 @@ def main(out):
                 p95 = statistics.median(x["p95_ns_per_iter"] for x in each)
                 allocs = statistics.median(x["allocs_per_iter"] for x in each)
                 heap = statistics.median(x["heap_bytes_per_iter"] for x in each)
-                rss = statistics.median(x["peak_rss_bytes"] for x in each)
+                rss = statistics.median(b["peak_rss_bytes"] for b in stats[key])
                 speed = sizes[s][form] / median * 1e3
                 lines.append(
                     f"| `{s}` | {LIBS[lib]} | {duration(median)} | {duration(min(medians))} to {duration(max(medians))}"
                     f" | {duration(p95)} | {speed:.3g} | {allocs:.0f} | {memory(heap)} | {memory(rss)} |")
+    lines += ["", "## Steps of the typed HemaWire calls on `nested_10000`, each timed alone", "",
+              "| Step | Median | Lowest to highest |", "| --- | ---: | ---: |"]
+    for key, title in [("part_check_tree", "`hemawire.check_tree` on the tree"),
+                       ("part_from_value", "`from_value`: the tree into structs"),
+                       ("part_to_value", "`to_value`: structs into a tree"),
+                       ("part_paths", "Building the field paths of one successful read, and nothing else")]:
+        used.add(key)
+        medians = [b["stats"]["median_ns_per_iter"] for b in stats[key]]
+        lines.append(f"| {title} | {duration(statistics.median(medians))}"
+                     f" | {duration(min(medians))} to {duration(max(medians))} |")
     assert used == set(stats), f"not in any table: {sorted(set(stats) - used)}"
 
     builds = {}

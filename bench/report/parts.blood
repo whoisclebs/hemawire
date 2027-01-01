@@ -1,0 +1,61 @@
+/// The steps inside the typed HemaWire calls on `nested_10000`, each timed alone. Parsing and writing are the
+/// `parse` and `write` rows of cases.blood. The steps do not add up exactly to a whole call, which also frees what
+/// it built.
+namespace hemawire_report
+
+priv fn nested_value() -> std.json.Value { tree(.Nested, 10000) }
+
+pub fn bench_part_check_tree(mut b: std.perf.Bencher) -> u64 {
+    let value = nested_value()
+    let sum = 0u64
+    while b.step() {
+        let r = try hemawire.check_tree(value, hemawire.Context { format: .Json }, hemawire.Limits {})
+        assert r is .Ok(_)
+        sum = sum.wrapping_add(1)
+    }
+    sum
+}
+
+pub fn bench_part_from_value(mut b: std.perf.Bencher) -> u64 {
+    let value = nested_value()
+    let sum = 0u64
+    while b.step() {
+        let r: Option<Vec<HemaNested>> = try hemawire.from_value<Vec<HemaNested>>(value, hemawire.Context { format: .Json })
+        let .Some(v) = r else { assert false; return 0 }
+        sum = sum.wrapping_add(v.len())
+    }
+    sum
+}
+
+pub fn bench_part_to_value(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Nested, 10000)
+    let read: Option<Vec<HemaNested>> = try hemawire_json.decode<Vec<HemaNested>>(text)
+    let .Some(v) = read else { assert false; return 0 }
+    let sum = 0u64
+    while b.step() {
+        let r: Option<std.json.Value> = try hemawire.to_value(v, .{ format: .Json })
+        assert r is .Some(_)
+        sum = sum.wrapping_add(1)
+    }
+    sum
+}
+
+/// The paths alone that a successful read of the nested set builds: one per row, field and line.
+pub fn bench_part_paths(mut b: std.perf.Bencher) -> u64 {
+    let sum = 0u64
+    let root = hemawire.Context { format: .Json }
+    while b.step() {
+        for i in 0..10000u64 {
+            let row = root.index(i)
+            for name in ["id", "customer", "lines"] { sum = sum.wrapping_add(row.field(name).segments.len()) }
+            let customer = row.field("customer")
+            for name in ["id", "name"] { sum = sum.wrapping_add(customer.field(name).segments.len()) }
+            let lines = row.field("lines")
+            for j in 0..2u64 {
+                let line = lines.index(j)
+                for name in ["sku", "qty", "price_cents"] { sum = sum.wrapping_add(line.field(name).segments.len()) }
+            }
+        }
+    }
+    sum
+}
