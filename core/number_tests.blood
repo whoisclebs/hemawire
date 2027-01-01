@@ -1,0 +1,127 @@
+namespace hemawire
+
+// Expected text is written by hand from TOON 4.4 section 2 and docs/numbers.md.
+
+priv fn check(token: str, expected: str) {
+    let first = canonical_number(token)
+    assert first == .Some(expected.clone())
+    // The canonical form is a fixed point.
+    assert canonical_number(expected) == .Some(expected.clone())
+}
+
+priv fn refused(token: str) -> bool { canonical_number(token) is .None }
+
+priv fn node(token: str) -> std.json.Value { .Number(std.json.Number { text: token.clone() }) }
+
+priv fn read<T: Model>(token: str) -> Result<T, ErrorKind> {
+    let bytes: [u8] = token
+    let parsed = try std.json.Value.parse_bytes(bytes)
+    let .Ok(value) = parsed else { return .Err(.Syntax) }
+    match try T.from_value(value, Context {}) {
+        .Ok(out) => .Ok(out),
+        .Err(err) => .Err(err.kind),
+    }
+}
+
+test "integers keep every digit" {
+    check("0", "0")
+    check("9007199254740993", "9007199254740993")
+    check("-9007199254740993", "-9007199254740993")
+    check("-9223372036854775808", "-9223372036854775808")
+    check("18446744073709551615", "18446744073709551615")
+    check("18446744073709551616", "18446744073709551616")
+    check("100000000000000000000", "100000000000000000000")
+}
+
+test "every spelling of zero is 0" {
+    for token in ["-0", "0.0", "-0.000", "0e0", "-0E+7", "0.000e-12", "0e1000000000"] {
+        check(token, "0")
+    }
+}
+
+test "fractions lose trailing zeros and exponents are applied" {
+    check("1.500", "1.5")
+    check("1.0", "1")
+    check("-1.50", "-1.5")
+    check("10.0100", "10.01")
+    check("1E3", "1000")
+    check("1e+3", "1000")
+    check("1.5e1", "15")
+    check("150e-2", "1.5")
+    check("0.0015e3", "1.5")
+    check("1e0000000000000000000000003", "1000")
+    check("0.1000000000000000000001", "0.1000000000000000000001")
+    check("123456789.123456789", "123456789.123456789")
+}
+
+test "the plain form ends below 1e-6 and at 1e21" {
+    check("1e-6", "0.000001")
+    check("0.0000010", "0.000001")
+    check("-9.99e-7", "-9.99e-7")
+    check("0.0000001", "1e-7")
+    check("1e20", "100000000000000000000")
+    check("999999999999999999999", "999999999999999999999")
+    check("999999999999999999999.5", "999999999999999999999.5")
+    check("1e21", "1e+21")
+    check("1000000000000000000000", "1e+21")
+    check("123456789012345678901234567890", "1.2345678901234567890123456789e+29")
+}
+
+test "an extreme exponent stays short" {
+    check("1e400", "1e+400")
+    check("1e-400", "1e-400")
+    check("1e1000000000", "1e+1000000000")
+    check("1e-1000000000", "1e-1000000000")
+    check("-12.5e999999999", "-1.25e+1000000000")
+}
+
+test "an exponent beyond one billion is refused, as written or normalized" {
+    for token in ["1e1000000001", "1e-1000000001", "0e1000000001", "1e99999999999999999999"] {
+        assert refused(token)
+    }
+    // Written within the bound, normalized beyond it.
+    assert refused("10e1000000000")
+    assert refused("0.1e-1000000000")
+}
+
+test "a long token is handled in one pass" {
+    let zeros = std.text.repeat("0", 100_000)
+    check("1.5${zeros}", "1.5")
+    check("1${zeros}", "1e+100000")
+    check("0.${zeros}1", "1e-100001")
+}
+
+test "anything that is not a JSON number is refused" {
+    for token in [
+        "", " ", "-", " 1", "1 ", "1\n", "+1", "01", "-01", ".5", "1.", "1e", "1e+", "0x1", "1_000", "NaN",
+        "Infinity", "true", "\"1\"", "[1]", "1,2",
+    ] {
+        assert refused(token)
+    }
+}
+
+test "models read the token, not a rounded value" {
+    assert read<u64>("9007199254740993") == .Ok(9_007_199_254_740_993)
+    assert read<u64>("18446744073709551615") == .Ok(18_446_744_073_709_551_615)
+    assert read<i64>("-9223372036854775808") == .Ok(-9_223_372_036_854_775_808)
+    assert read<u64>("18446744073709551616") == .Err(.Range)
+    assert read<u64>("-0") == .Err(.Range)
+    assert read<i64>("-0") == .Ok(0)
+    // A reader does not normalize: an integer field takes integer tokens only.
+    assert read<u64>("1.0") == .Err(.Type)
+    assert read<u64>("1e3") == .Err(.Type)
+    assert read<i64>("1.500") == .Err(.Type)
+}
+
+test "f64 models round finite values and refuse overflow" {
+    assert read<f64>("1.500") == .Ok(1.5)
+    assert read<f64>("9007199254740993") == .Ok(9_007_199_254_740_992.0)
+    assert read<f64>("1e-400") == .Ok(0.0)
+    assert read<f64>("1e400") == .Err(.Range)
+}
+
+test "the shared tree keeps a token as written" {
+    for token in ["1.500", "-0", "1E3", "1e400"] {
+        assert node(token).encode() == token
+    }
+}

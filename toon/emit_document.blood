@@ -2,7 +2,7 @@
 namespace hemawire_toon
 
 /// The TOON 4.4 text of a tree, with no trailing newline. The tree is checked first, so a repeated
-/// key or a limit fails before anything is written. Only integers are written for now.
+/// key or a limit fails before anything is written.
 pub fn encode_value(value: std.json.Value, options: EncodeOptions = EncodeOptions {}) -> str from {}
     fails { hemawire.Error } {
     let ctx = hemawire.Context { format: .Toon }

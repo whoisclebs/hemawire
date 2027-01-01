@@ -76,15 +76,24 @@ test "literals and integers are written bare with every digit" {
     assert number("9007199254740993")? == "9007199254740993"
     assert number("-9223372036854775808")? == "-9223372036854775808"
     assert number("18446744073709551615")? == "18446744073709551615"
-    assert number("123456789012345678901234567890")? == "123456789012345678901234567890"
+    assert number("123456789012345678901234567890")? == "1.2345678901234567890123456789e+29"
 }
 
-test "anything that is not an integer or a primitive is refused with its path" {
+test "decimals are written in canonical form" {
+    assert number("1.500")? == "1.5"
+    assert number("1.0")? == "1"
+    assert number("1E3")? == "1000"
+    assert number("-0.0")? == "0"
+    assert number("1e-7")? == "1e-7"
+    assert number("1e400")? == "1e+400"
+}
+
+test "broken numbers, huge exponents and containers are refused with their path" {
     for token in ["", " 1", "1 ", "01", "+1", "abc", "NaN", "1\n- x"] {
         assert refused(.Number(std.json.Number { text: token.clone() })) == .Some(.Syntax)
     }
-    for token in ["1.5", "1.0", "1e3", "1E3"] {
-        assert refused(.Number(std.json.Number { text: token.clone() })) == .Some(.Type)
+    for token in ["1e1000000001", "10e1000000000"] {
+        assert refused(.Number(std.json.Number { text: token.clone() })) == .Some(.Range)
     }
     for source in ["[]", "{}"] {
         let bytes: [u8] = source

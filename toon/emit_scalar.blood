@@ -22,17 +22,16 @@ fn to_scalar(value: std.json.Value, ctx: hemawire.Context) -> toon.Value fails {
     }
 }
 
-/// The TOON text of an integer token, digit for digit. Fractions and exponents wait for `canonical_number`.
+/// The TOON text of a number token, in the canonical form of docs/numbers.md.
 fn number_text(token: str, ctx: hemawire.Context) -> str fails { hemawire.Error } {
-    // Validate the JSON grammar first. The parser accepts outer whitespace, which a token does not have.
+    if hemawire.canonical_number(token) is .Some(text) { return text }
+    // `.None` is either a broken token or an exponent out of bounds.
     let parsed: Option<std.json.Number> = try std.json.decode<std.json.Number>(token)
     let .Some(number) = parsed else { fail syntax_error(ctx) }
     if number.text != token { fail syntax_error(ctx) }
-    if token.contains(".") || token.contains("e") || token.contains("E") {
-        fail hemawire.Error { kind: .Type, context: ctx.clone(), expected: "integer", found: "non-integer number" }
+    fail hemawire.Error {
+        kind: .Range, context: ctx.clone(), expected: "exponent within one billion", found: "number"
     }
-    // TOON 4.4 section 2: negative zero is written as zero.
-    if token == "-0" { "0" } else { token.clone() }
 }
 
 priv fn syntax_error(ctx: hemawire.Context) -> hemawire.Error {
