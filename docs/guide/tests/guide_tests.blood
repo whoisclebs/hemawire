@@ -160,6 +160,10 @@ test "repeated and unknown keys" {
     let twice_toon = r#"name: Ana
 name: Bia"#
     assert toon_error<Profile>(twice_toon).0 == .DuplicateKey
+    assert hemawire_json.decode<Profile>(twice, .{ duplicates: .KeepFirst })?.name == "Ana"
+    assert hemawire_json.decode<Profile>(twice, .{ duplicates: .KeepLast })?.name == "Bia"
+    assert hemawire_toon.decode<Profile>(twice_toon, .{ duplicates: .KeepFirst })?.name == "Ana"
+    assert hemawire_toon.decode<Profile>(twice_toon, .{ duplicates: .KeepLast })?.name == "Bia"
     // With `strict: false` the reader keeps the last value, so the model never sees the repetition.
     assert hemawire_toon.decode<Profile>(twice_toon, .{ strict: false })?.name == "Bia"
 

@@ -58,3 +58,28 @@ test "depth and member limits apply at their boundaries" {
     let .Some(wide) = failure(two, .{ max_members: 1 }) else { assert false; return }
     assert wide.kind == .Limit && wide.context.path() == "$$"
 }
+
+test "resolving repeated keys keeps one member in the first place, at every depth" {
+    let inner = object(["x", "x"], [std.json.Value.from_u64(1), std.json.Value.from_u64(2)])
+    let tree = object(["a", "b", "a"], [std.json.Value.Null, inner, std.json.Value.from_u64(3)])
+    let first = resolve_duplicates(tree.clone(), .KeepFirst)
+    let first_inner = object(["x"], [std.json.Value.from_u64(1)])
+    assert first == object(["a", "b"], [std.json.Value.Null, first_inner])
+    let last = resolve_duplicates(tree.clone(), .KeepLast)
+    let last_inner = object(["x"], [std.json.Value.from_u64(2)])
+    assert last == object(["a", "b"], [std.json.Value.from_u64(3), last_inner])
+    assert resolve_duplicates(tree.clone(), .Reject) == tree
+}
+
+test "a hand-built tree follows the policy of the context in maps and aliases" {
+    let tree = object(["a", "a"], [std.json.Value.Str("not a number"), std.json.Value.from_u64(2)])
+    let last = from_value<std.Map<str, u64>>(tree.clone(), Context { duplicates: .KeepLast })?
+    assert last.get("a")? == 2
+    assert required<u64>(tree.clone(), "a", Context { duplicates: .KeepLast })? == 2
+
+    let both = object(["old", "id"], [std.json.Value.from_u64(1), std.json.Value.from_u64(2)])
+    assert required_aliased<u64>(both.clone(), "id", "old", Context { duplicates: .KeepFirst })? == 1
+    assert required_aliased<u64>(both.clone(), "id", "old", Context { duplicates: .KeepLast })? == 2
+    let refused = try required_aliased<u64>(both.clone(), "id", "old", Context {})
+    assert refused is .Err(error) && error.kind == .DuplicateKey
+}

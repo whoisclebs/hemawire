@@ -4,6 +4,7 @@ namespace hemawire
 
 /// Find the one member called by any of `names`, and the name it used. The first name is the
 /// canonical one: two assignments, under the same or different names, are reported on it.
+/// `ctx.duplicates` can instead take the first or the last of them, in the order of the object.
 priv fn member_of(value: std.json.Value, names: Vec<str>, ctx: Context) -> Option<(str, std.json.Value)> from {} fails { Error } {
     let .Object { keys, values } = value else {
         fail Error { kind: .Type, context: ctx.clone(), expected: "object", found: type_name(value) }
@@ -15,7 +16,10 @@ priv fn member_of(value: std.json.Value, names: Vec<str>, ctx: Context) -> Optio
     for i in 0..keys.len() {
         if names.contains(keys[i]) {
             if found is .Some(_) {
-                fail Error { kind: .DuplicateKey, context: ctx.field(names[0]), expected: "one field", found: "duplicate" }
+                if ctx.duplicates == .Reject {
+                    fail Error { kind: .DuplicateKey, context: ctx.field(names[0]), expected: "one field", found: "duplicate" }
+                }
+                if ctx.duplicates == .KeepFirst { continue }
             }
             found = .Some(i)
         }
