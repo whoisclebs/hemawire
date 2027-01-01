@@ -1,0 +1,29 @@
+{
+  "toon": {
+    "repository": "https://github.com/toon-format/spec",
+    "revision": "d09c3d33e37389345a74bd96981eb96dd9be6c5e",
+    "tag": "v4.4.0",
+    "specVersion": "4.4",
+    "specStatus": "Working Draft",
+    "path": "tests/fixtures",
+    "license": {
+      "spdx": "MIT",
+      "copyright": "Copyright (c) 2025-PRESENT Johann Schopplich",
+      "file": "LICENSE"
+    },
+    "expected": { "files": 23, "encode": 160, "decode": 404, "decodeValues": 246, "decodeErrors": 158 }
+  },
+  "json": {
+    "repository": "https://github.com/nst/JSONTestSuite",
+    "revision": "1ef36fa01286573e846ac449e8683f8833c5b26a",
+    "tag": null,
+    "rfc": 8259,
+    "path": "test_parsing",
+    "license": {
+      "spdx": "MIT",
+      "copyright": "Copyright (c) 2016 Nicolas Seriot",
+      "file": "LICENSE"
+    },
+    "expected": { "files": 318, "y": 95, "n": 188, "i": 35 }
+  }
+}
