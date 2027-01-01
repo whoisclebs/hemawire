@@ -1,0 +1,33 @@
+namespace derive_consumer
+
+priv fn parse(source: str) -> std.json.Value fails { std.json.Bad } {
+    std.json.Value.parse_bytes(std.bytes.of_str(source).view_of())?
+}
+
+test "a manual impl writes the same value as the generated one" {
+    let ctx = derive_model.Context.root()
+    let generated = derive_model.Model.to_value(Order { id: 7, customer: "Ana", note: .None }, ctx)?
+    let manual = derive_model.Model.to_value(ManualOrder { id: 7, customer: "Ana", note: .None }, ctx)?
+    assert generated == manual
+}
+
+test "a manual impl reads the same input as the generated one" {
+    let value = parse(r#"{"id":9007199254740993,"customerName":"Ana","note":null}"#)?
+    let order: ManualOrder = derive_model.Model.from_value(value, derive_model.Context.root())?
+    assert order.id == 9007199254740993
+    assert order.customer == "Ana"
+    assert order.note == .None
+}
+
+test "a manual impl maps a generic struct" {
+    let value = parse(r#"{"first":18446744073709551615}"#)?
+    let page: Page<u64> = derive_model.Model.from_value(value, derive_model.Context.root())?
+    assert page.first == 18446744073709551615
+}
+
+test "a manual impl maps a field the deriver cannot" {
+    let value = parse(r#"{"ratio":0.5}"#)?
+    let reading: Reading = derive_model.Model.from_value(value, derive_model.Context.root())?
+    assert reading.ratio == 0.5
+    assert derive_model.Model.to_value(reading, derive_model.Context.root())? == value
+}

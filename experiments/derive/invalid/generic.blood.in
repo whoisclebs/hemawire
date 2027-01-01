@@ -1,0 +1,6 @@
+namespace derive_consumer
+
+@derive(derive_model.Model)
+pub struct Invalid<T> {
+    pub first: T
+}

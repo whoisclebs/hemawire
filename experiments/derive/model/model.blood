@@ -1,0 +1,55 @@
+namespace derive_model
+
+/// Arguments accepted by `@derive_model.Model(..)` on a field.
+pub struct Attrs {
+    rename: str = "",
+}
+
+/// Same two static functions as `hemawire.Model`. Neither one takes a type parameter.
+@deriver(
+    derive_model.derive,
+    attrs: derive_model.Attrs,
+    uses: [derive_model.required, derive_model.optional, derive_model.object, derive_model.Context.field],
+)
+pub trait Model {
+    fn to_value(x: Self, ctx: derive_model.Context) -> std.json.Value from {} fails { derive_model.Error }
+    fn from_value(value: std.json.Value, ctx: derive_model.Context) -> Self from {} fails { derive_model.Error }
+}
+
+impl Model for u64 {
+    fn to_value(x: Self, _ctx: derive_model.Context) -> std.json.Value fails { derive_model.Error } {
+        std.json.Value.from_u64(x)
+    }
+
+    fn from_value(value: std.json.Value, ctx: derive_model.Context) -> u64 fails { derive_model.Error } {
+        if value.as_u64() is .Some(n) { return n }
+        fail derive_model.Error { kind: .Type, path: ctx.path.clone() }
+    }
+}
+
+impl Model for str {
+    fn to_value(x: Self, _ctx: derive_model.Context) -> std.json.Value fails { derive_model.Error } {
+        std.json.Value.Str(x.clone())
+    }
+
+    fn from_value(value: std.json.Value, ctx: derive_model.Context) -> str fails { derive_model.Error } {
+        let .Str(s) = value else {
+            fail derive_model.Error { kind: .Type, path: ctx.path.clone() }
+        }
+        s.clone()
+    }
+}
+
+impl<T: Model> Model for Option<T> {
+    fn to_value(x: Self, ctx: derive_model.Context) -> std.json.Value fails { derive_model.Error } {
+        match x {
+            .Some(v) => Model.to_value(v, ctx)?,
+            .None => std.json.Value.Null,
+        }
+    }
+
+    fn from_value(value: std.json.Value, ctx: derive_model.Context) -> Option<T> fails { derive_model.Error } {
+        if value is .Null { return .None }
+        .Some(Model.from_value(value, ctx)?)
+    }
+}
