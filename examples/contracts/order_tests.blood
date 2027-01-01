@@ -1,0 +1,102 @@
+namespace orders
+
+// What works today, written by hand. The proposed API is in docs/decisions/api.md.
+
+/// The order of the demo. `std.Json` is derived only for the comparison.
+@derive(Eq, Show, std.Json)
+struct Order {
+    id: u64
+    customer: str
+    total_cents: u64
+}
+
+/// `hemawire` has no `str` model yet, so this repeats the checks `required` makes.
+priv fn required_text(value: std.json.Value, name: str, ctx: hemawire.Context) -> str fails { hemawire.Error } {
+    let child = ctx.field(name)
+    let .Object { keys, values } = value else {
+        fail hemawire.Error { kind: .Type, context: ctx.clone(), expected: "object", found: "another type" }
+    }
+    let found: Option<str> = .None
+    for i in 0..keys.len() {
+        if keys[i] != name { continue }
+        if found is .Some(_) {
+            fail hemawire.Error { kind: .DuplicateKey, context: child, expected: "one field", found: "duplicate" }
+        }
+        let .Str(text) = values[i] else {
+            fail hemawire.Error { kind: .Type, context: child, expected: "str", found: "another type" }
+        }
+        found = .Some(text.clone())
+    }
+    let .Some(text) = found else {
+        fail hemawire.Error { kind: .Missing, context: child, expected: "required field", found: "absent" }
+    }
+    text
+}
+
+impl hemawire.Model for Order {
+    fn from_value(value: std.json.Value, ctx: hemawire.Context) -> Order fails { hemawire.Error } {
+        let id = hemawire.required<u64>(value, "id", ctx)?
+        let customer = required_text(value, "customer", ctx)?
+        let total_cents = hemawire.required<u64>(value, "total_cents", ctx)?
+        Order { id, customer, total_cents }
+    }
+
+    fn to_value(order: Order, ctx: hemawire.Context) -> std.json.Value fails { hemawire.Error } {
+        let obj = std.json.object()
+        obj.push("id", hemawire.to_value(order.id, ctx.field("id"))?)
+        obj.push("customer", std.json.Value.Str(order.customer.clone()))
+        obj.push("total_cents", hemawire.to_value(order.total_cents, ctx.field("total_cents"))?)
+        obj.finish()
+    }
+}
+
+priv fn first_input() -> str {
+    r#"[{"id":9007199254740993,"customer":"Ana, Silva","total_cents":1990},{"id":42,"customer":"João","total_cents":3500}]"#
+}
+
+priv fn bad_input() -> str {
+    r#"[{"id":9007199254740993,"customer":"Ana, Silva","total_cents":1990},{"id":42,"customer":"João","total_cents":"abc"}]"#
+}
+
+test "manual mapping keeps the comma, the accent and every digit" {
+    let list = std.json.Value.parse(first_input())?
+    let root = hemawire.Context { format: .Json }
+    let first = hemawire.from_value<Order>(list.at(0)?, root.index(0))?
+    let second = hemawire.from_value<Order>(list.at(1)?, root.index(1))?
+    assert first == Order { id: 9007199254740993, customer: "Ana, Silva", total_cents: 1990 }
+    assert second == Order { id: 42, customer: "João", total_cents: 3500 }
+    let out = "[${hemawire.to_value(first, root.index(0))?.encode()},${hemawire.to_value(second, root.index(1))?.encode()}]"
+    assert out == first_input()
+}
+
+test "manual mapping names the field with the wrong type" {
+    let list = std.json.Value.parse(bad_input())?
+    let root = hemawire.Context { format: .Json }
+    let result = try hemawire.from_value<Order>(list.at(1)?, root.index(1))
+    let .Err(err) = result else { assert false; return }
+    assert err.kind == .Type
+    assert err.context.path() == "$$[1].total_cents"
+    assert err.expected == "u64" && err.found == "str"
+}
+
+test "std.Json keeps the digits and names the field, but not the row" {
+    let orders = std.json.decode<Vec<Order>>(first_input())?
+    assert orders[0].id == 9007199254740993
+    assert std.json.encode(orders) == first_input()
+    let result = try std.json.decode<Vec<Order>>(bad_input())
+    let .Err(err) = result else { assert false; return }
+    assert err.field == .Some("total_cents")
+    assert err.expected == "u64"
+}
+
+test "std.Json rejects an ID above u64 and a repeated ID" {
+    let wide = try std.json.decode<Vec<Order>>(r#"[{"id":18446744073709551616,"customer":"Caio","total_cents":0}]"#)
+    assert wide is .Err(_)
+    let twice = try std.json.decode<Vec<Order>>(r#"[{"id":42,"id":43,"customer":"x","total_cents":0}]"#)
+    assert twice is .Err(_)
+}
+
+test "std.Json ignores an unknown field by default" {
+    let orders = std.json.decode<Vec<Order>>(r#"[{"id":1,"customer":"x","total_cents":0,"extra":1}]"#)?
+    assert orders.len() == 1
+}

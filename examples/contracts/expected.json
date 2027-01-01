@@ -1,0 +1,16 @@
+{
+  "status": "proposed contract; no TOON reader or writer exists yet",
+  "type": "Vec<Order>",
+  "cases": [
+    { "input": "orders.json", "toon_output": "orders.toon", "match": "exact bytes, no final newline" },
+    { "input": "orders.toon", "json_output": "orders.json", "match": "same data model; id stays 9007199254740993" },
+    {
+      "input": "bad-type.toon",
+      "error": { "kind": "Type", "format": "Toon", "path": "$[1].total_cents", "line": 3, "column": 12, "expected": "u64", "found": "str" }
+    },
+    {
+      "input": "bad-type.json",
+      "error": { "kind": "Type", "format": "Json", "path": "$[1].total_cents", "expected": "u64", "found": "str" }
+    }
+  ]
+}
