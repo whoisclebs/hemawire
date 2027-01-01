@@ -1,0 +1,41 @@
+/// One document, three readers. Prints one tab-separated line:
+/// `std.json.Value` alone, the adapter's syntax read, and the tree policy of the typed entry point.
+namespace json_probe
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let args = std.os.args()
+    if args.len() != 1 { return 2 }
+    try {
+        let input = std.sys.Fs.read(args[0])?
+        let upstream = read_upstream(input.view_of())
+        let (adapter, policy) = read_adapter(input.view_of())
+        std.sys.Stdio.write_out("$upstream\t$adapter\t$policy\n")?
+        0
+    } catch {
+        std.sys.IoError { .. } => 2,
+    }
+}
+
+priv fn read_upstream(input: [u8]) -> str {
+    let result = try std.json.Value.parse_bytes(input)
+    match result {
+        .Ok(_) => "accept",
+        .Err(_) => "reject",
+    }
+}
+
+priv fn read_adapter(input: [u8]) -> (str, str) {
+    let result = try hemawire_json.decode_value_bytes(input)
+    match result {
+        .Ok(value) => ("accept\t-", policy(value)),
+        .Err(error) => ("reject\t${error.kind}: ${error.expected}", "-"),
+    }
+}
+
+priv fn policy(value: std.json.Value) -> str {
+    let result = try hemawire.check_tree(value, .{ format: .Json }, hemawire.Limits {})
+    match result {
+        .Ok(_) => "pass",
+        .Err(error) => "${error.kind}",
+    }
+}
