@@ -35,5 +35,3 @@ ignore unknown fields, or keep the first or the last of a repeated one.
 HemaWire is pre-1.0. Enums with data, `flatten`, generic derived types and incremental reading are not supported.
 It does not claim full TOON conformance, because NaN and infinity fail instead of becoming `null`. Windows is
 untested. The [compatibility page](../compatibility/README.md) links each claim to its test.
-
-Whether TOON is smaller than JSON depends on the shape of the data, so measure yours before choosing it for size.
