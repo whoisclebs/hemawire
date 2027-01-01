@@ -1,0 +1,35 @@
+/// A whole document. The pinned writer chooses the layout and the form of each list.
+namespace hemawire_toon
+
+/// The TOON 4.4 text of a tree, with no trailing newline. The tree is checked first, so a repeated
+/// key or a limit fails before anything is written.
+pub fn encode_value(value: std.json.Value, options: EncodeOptions = EncodeOptions {}) -> str from {}
+    fails { hemawire.Error } {
+    let ctx = hemawire.Context { format: .Toon }
+    hemawire.check_tree(value, ctx, options.limits)?
+    toon.encode(to_toon(value, ctx)?, writer_options(options))
+}
+
+/// The writer's tree. Objects keep their member order, which `check_tree` has proved to be unique.
+fn to_toon(value: std.json.Value, ctx: hemawire.Context) -> toon.Value fails { hemawire.Error } {
+    match value {
+        .Object { keys, values } => {
+            let out: Map<str, toon.Value> = Map.new()
+            for i in 0..keys.len() {
+                out.insert(keys[i].clone(), to_toon(values[i], ctx.field(keys[i]))?)
+            }
+            .Object(out)
+        }
+        .List(items) => {
+            let out: Vec<toon.Value> = []
+            for i in 0..items.len() {
+                out.push(to_toon(items[i], ctx.index(i))?)
+            }
+            to_array(move out)
+        }
+        .Null => to_scalar(value, ctx)?
+        .Bool(_) => to_scalar(value, ctx)?
+        .Number(_) => to_scalar(value, ctx)?
+        .Str(_) => to_scalar(value, ctx)?
+    }
+}

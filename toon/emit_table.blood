@@ -1,0 +1,8 @@
+/// Lists and the tabular form (TOON 4.4 section 9).
+namespace hemawire_toon
+
+/// The writer reads every record before it picks the tabular form: all of them must be objects with
+/// the same set of keys. The header follows the first record, and each row follows the header.
+fn to_array(move items: Vec<toon.Value>) -> toon.Value {
+    .Array(items)
+}

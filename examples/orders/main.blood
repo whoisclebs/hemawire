@@ -1,0 +1,26 @@
+namespace orders_demo
+
+/// JSON in, typed orders, TOON out.
+pub fn json_to_toon(input: str) -> str fails { hemawire.Error } {
+    let orders = hemawire_json.decode<Vec<Order>>(input)?
+    hemawire_toon.encode<Vec<Order>>(orders)?
+}
+
+/// TOON in, the same typed orders, JSON out.
+pub fn toon_to_json(input: str) -> str fails { hemawire.Error } {
+    let orders = hemawire_toon.decode<Vec<Order>>(input)?
+    hemawire_json.encode<Vec<Order>>(orders)?
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, hemawire.Error } {
+    // The first ID is 2^53 + 1, which a reader that goes through `f64` would change.
+    let json = r#"[{"id":9007199254740993,"customer":"Ana, Silva","total_cents":1990},{"id":42,"customer":"João","total_cents":3500}]"#
+    // The comma inside Ana's name forces quotes in a comma-delimited TOON table.
+    let toon = "[2]{id,customer,total_cents}:\n  9007199254740993,\"Ana, Silva\",1990\n  42,João,3500"
+
+    let as_toon = json_to_toon(json)?
+    std.sys.Stdio.write_out("JSON -> orders -> TOON\n$as_toon\n")?
+
+    let as_json = toon_to_json(toon)?
+    std.sys.Stdio.write_out("TOON -> orders -> JSON\n$as_json\n")?
+}
