@@ -98,7 +98,41 @@ priv fn derive_enum(s: std.meta.Schema, variants: Vec<std.meta.Variant>) -> std.
     std.meta.emit(b, [
         std.meta.ImplFn { name: "to_value", overflow: .Default, body: write },
         std.meta.ImplFn { name: "from_value", overflow: .Default, body: read },
+        std.meta.ImplFn { name: "write_json", overflow: .Default, body: direct_write_variant(s, mut b, variants, wire_names)? },
+        std.meta.ImplFn { name: "read_json", overflow: .Default, body: direct_read_variant(s, mut b, variants, spellings, owners)? },
     ])
+}
+
+/// `write_json(x = param 0, mut writer = param 1)`: the quoted name.
+priv fn direct_write_variant(s: std.meta.Schema, mut b: std.meta.Builder, variants: Vec<std.meta.Variant>, wire_names: Vec<str>) -> std.meta.Expr fails { std.meta.Refused } {
+    let raw = std.meta.declared_use(s, "hemawire.JsonWriter.raw")?
+    let writer = std.meta.param(mut b, 1)
+    let arms: Vec<std.meta.MatchArm> = []
+    for i in 0..variants.len() {
+        let pat = std.meta.push_pat(mut b, std.meta.PatNode.Variant { ty: s.target, variant: variants[i].name.clone(), fields: [] })
+        let text = std.meta.str_lit(mut b, std.json.encode(wire_names[i]))
+        arms.push(arm(mut b, pat, quote { $raw(mut $writer, $text) }))
+    }
+    std.meta.push_expr(mut b, std.meta.ExprNode.Match { scrutinee: std.meta.param(mut b, 0), arms })
+}
+
+/// `read_json(text = param 0, mut at = param 1, mut reader = param 2)`: the variant that has the next string as a name.
+priv fn direct_read_variant(s: std.meta.Schema, mut b: std.meta.Builder, variants: Vec<std.meta.Variant>, spellings: Vec<str>, owners: Vec<u64>) -> std.meta.Expr fails { std.meta.Refused } {
+    let d = read_defs(s)?
+    let word_def = std.meta.declared_use(s, "hemawire.JsonReader.word")?
+    let text = std.meta.param(mut b, 0)
+    let at = std.meta.param(mut b, 1)
+    let word = std.meta.local(mut b, "hw_word")
+    let pick = give_up(mut b, d)
+    for n in 0..spellings.len() {
+        let j = spellings.len() - 1 - n
+        let made = std.meta.push_expr(mut b, std.meta.ExprNode.EnumInit {
+            ty: s.target, type_args: [], variant: variants[owners[j]].name.clone(), fields: [],
+        })
+        pick = if_expr(mut b, key_test(mut b, d, word, text, spellings[j]), made, pick)
+    }
+    let word_ty = std.meta.push_ty(mut b, .Named { def: d.key_ty, args: [] })
+    std.meta.seq(mut b, [.Let { name: "hw_word", ty: word_ty, value: quote { $word_def($text, mut $at)? } }], pick)
 }
 
 priv fn arm(mut b: std.meta.Builder, pat: std.meta.Pat, body: std.meta.Expr) -> std.meta.MatchArm {

@@ -60,3 +60,7 @@ pub fn Context.at(ctx: Context, line: u64, column: u64) -> Context
     requires line > 0 && column > 0 {
     Context { position: .Some(Position { line, column }), ..ctx.clone() }
 }
+
+fn decode_field<T: Model>(node: std.json.Value, name: str, ctx: Context) -> T from {} fails { Error } {
+    from_value<T>(node, ctx.field(name))?
+}

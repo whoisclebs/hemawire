@@ -1,0 +1,48 @@
+namespace hemawire_json
+
+priv struct PathProbe {
+    seen: str
+}
+
+impl hemawire.Model for PathProbe {
+    fn to_value(_x: Self, ctx: hemawire.Context) -> std.json.Value fails { hemawire.Error } {
+        .Str(ctx.path())
+    }
+
+    fn from_value(_value: std.json.Value, ctx: hemawire.Context) -> PathProbe fails { hemawire.Error } {
+        PathProbe { seen: ctx.path() }
+    }
+}
+
+@derive(hemawire.Model)
+priv struct BatchProbe {
+    @hemawire.Model(alias: "old")
+    pub items: Vec<PathProbe>
+}
+
+test "path probe reads alias and index in a derived model" {
+    let batch = decode<BatchProbe>(r#"{"old":[0,1]}"#)?
+    assert batch.items[0].seen == "$$.old[0]"
+    assert batch.items[1].seen == "$$.old[1]"
+}
+
+test "path probe writes canonical key and index in a derived model" {
+    let batch = BatchProbe { items: [PathProbe { seen: "" }] }
+    let text = encode(batch)?
+    assert text == r#"{"items":["$.items[0]"]}"#
+}
+
+test "path probe reads with an existing prefix" {
+    let parent = hemawire.Context {}.field("parent").at(4, 2)
+    let obj = decode_value(r#"{"id":1}"#)?
+    let child = hemawire.required<PathProbe>(obj, "id", parent)?
+    assert child.seen == "$$.parent.id"
+}
+
+test "path probe receives the key of a map" {
+    let data = decode<std.Map<str, PathProbe>>(r#"{"k":0}"#)?
+    let child = data.get("k")?
+    assert child.seen == "$$.k"
+    let text = encode(data)?
+    assert text == r#"{"k":"$.k"}"#
+}

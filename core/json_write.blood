@@ -1,0 +1,71 @@
+namespace hemawire
+
+// A value written straight as JSON text, without a `std.json.Value` in between. As in `json_read.blood`, this path
+// gives up with `Undecided` instead of explaining: the adapter then writes through the tree, which reports the error.
+
+/// The output of a direct write. Derived code and the library's own models use it. A manual `Model` does not need it.
+pub struct JsonWriter {
+    priv out: std.bytes.Bytes
+    priv depth: u64
+    priv limits: Limits
+    priv non_finite: NonFinite
+    // Offsets into `out`, where the keys of the open objects already are.
+    priv steps: Vec<JsonStep>
+}
+
+/// `value` as compact JSON, the same bytes the tree gives.
+pub fn JsonWriter.encode<T: Model>(value: T, non_finite: NonFinite, limits: Limits) -> str from {} fails { Undecided } {
+    try { check_settings(.{ format: .Json }, limits)? } catch { Error { .. } => fail Undecided {} }
+    let writer = JsonWriter { out: std.bytes.Bytes.with_capacity(128), depth: 0, limits, non_finite, steps: [] }
+    Model.write_json(value, mut writer)?
+    let JsonWriter { out, .. } = move writer
+    try { out.into_str()? } catch { std.Malformed { .. } => fail Undecided {} }
+}
+
+/// The default of `Model.write_json`: this value, and nothing around it, goes through the tree.
+pub fn JsonWriter.through_value<T: Model + ?Discard>(x: T, mut writer: JsonWriter) from {} fails { Undecided } {
+    let ctx = Context {
+        format: .Json,
+        segments: json_path(writer.out.view_of(), writer.steps, writer.depth)?,
+        non_finite: writer.non_finite,
+    }
+    let value = try { Model.to_value(x, ctx)? } catch { Error { .. } => fail Undecided {} }
+    try { check_node_fast(value, writer.limits, writer.depth)? } catch { TreeFault { .. } => fail Undecided {} }
+    writer.out.push_bytes(value.encode())
+}
+
+/// Enter an object of up to `members` members, or a list, which has no limit of its own and passes 0. The caller writes
+/// the bracket.
+@inline
+pub fn JsonWriter.open(mut writer: JsonWriter, members: u64) from {} fails { Undecided } {
+    if writer.depth >= writer.limits.max_depth || members > writer.limits.max_members { fail Undecided {} }
+    writer.depth += 1
+}
+
+/// Write the closing bracket.
+@inline
+pub fn JsonWriter.close(mut writer: JsonWriter, bracket: u8) {
+    writer.out.push_byte(bracket)
+    writer.depth -= 1
+}
+
+/// Write JSON that is known in advance, such as `,"name":`.
+@inline(always)
+pub fn JsonWriter.raw(mut writer: JsonWriter, json: str) {
+    writer.out.push_bytes(json)
+}
+
+/// Write `"name":` after a member that may have been left out, with a comma unless it is the first one written.
+@inline
+pub fn JsonWriter.raw_member(mut writer: JsonWriter, json: str) {
+    // No JSON value ends with `{`.
+    if writer.out.byte(writer.out.len() - 1) != '{' { writer.out.push_byte(',') }
+    writer.out.push_bytes(json)
+}
+
+/// Record the key of the member about to be written, `length` raw bytes that end before the `":` just written.
+@inline @overflow(wrap)
+pub fn JsonWriter.at_last(mut writer: JsonWriter, length: u64) {
+    let to = writer.out.len() - 2
+    put_step(mut writer.steps, writer.depth, JsonStep { from: to - length, to })
+}

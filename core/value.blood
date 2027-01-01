@@ -58,47 +58,141 @@ pub fn resolve_duplicates(move value: std.json.Value, duplicates: DuplicateKeys)
     }
 }
 
+/// Validate an RFC 8259 JSON number token directly on its bytes, with no allocation.
+/// Excludes outer whitespace, leading zeros, leading '+', trailing '.', and non-finite names.
+fn valid_number_text(text: str) -> bool {
+    let bytes: [u8] = text
+    let len = bytes.len()
+    let i: u64 = 0
+    if i < len && bytes[i] == '-' { i += 1 }
+    if i >= len { return false }
+    if bytes[i] == '0' {
+        i += 1
+    } else if bytes[i] >= '1' && bytes[i] <= '9' {
+        i += 1
+        while i < len && bytes[i] >= '0' && bytes[i] <= '9' { i += 1 }
+    } else {
+        return false
+    }
+    if i < len && bytes[i] == '.' {
+        i += 1
+        if i >= len || bytes[i] < '0' || bytes[i] > '9' { return false }
+        while i < len && bytes[i] >= '0' && bytes[i] <= '9' { i += 1 }
+    }
+    if i < len && (bytes[i] == 'e' || bytes[i] == 'E') {
+        i += 1
+        if i < len && (bytes[i] == '+' || bytes[i] == '-') { i += 1 }
+        if i >= len || bytes[i] < '0' || bytes[i] > '9' { return false }
+        while i < len && bytes[i] >= '0' && bytes[i] <= '9' { i += 1 }
+    }
+    i == len
+}
+
+fn has_frac_or_exp(bytes: [u8]) -> bool {
+    for i in 0..bytes.len() {
+        let c = bytes[i]
+        if c == '.' || c == 'e' || c == 'E' { return true }
+    }
+    false
+}
+
 /// A token excludes outer whitespace. Hand-built nodes may hold anything.
 fn valid_number(raw: std.json.Number) -> bool {
-    let token: Option<std.json.Number> = try std.json.decode<std.json.Number>(raw.text)
-    token == .Some(raw.clone())
+    valid_number_text(raw.text)
+}
+
+priv struct TreeFault {
+    kind: ErrorKind
+    segments_rev: Vec<Segment>
+    expected: str
+    found: str
 }
 
 /// Check a tree before writing it. The standard writer silently turns an invalid number into
 /// `null` and drops unpaired keys. Does not check `max_bytes`.
 pub fn check_tree(value: std.json.Value, ctx: Context, limits: Limits) fails { Error } {
     check_settings(ctx, limits)?
-    check_node(value, ctx, limits, 0)?
+    let result = try check_node_fast(value, limits, 0)
+    match move result {
+        .Ok(_) => {},
+        .Err(fault) => {
+            let segments = ctx.segments.clone()
+            let count = fault.segments_rev.len()
+            for i in 0..count {
+                segments.push(fault.segments_rev[count - 1 - i].clone())
+            }
+            let position: Option<Position> = if count == 0 { ctx.position } else { .None }
+            let context = Context {
+                format: ctx.format.clone(),
+                segments,
+                position,
+                unknown: ctx.unknown,
+                duplicates: ctx.duplicates,
+                non_finite: ctx.non_finite,
+            }
+            fail Error { kind: fault.kind, context, expected: fault.expected, found: fault.found }
+        },
+    }
 }
 
-priv fn check_node(value: std.json.Value, ctx: Context, limits: Limits, depth: u64) fails { Error } {
+priv fn fault_with(move fault: TreeFault, move seg: Segment) -> TreeFault {
+    let out = move fault
+    out.segments_rev.push(move seg)
+    out
+}
+
+priv fn check_node_fast(value: std.json.Value, limits: Limits, depth: u64) fails { TreeFault } {
     match value {
         .Number(raw) => {
             if !valid_number(raw) {
-                fail Error { kind: .Syntax, context: ctx.clone(), expected: "number", found: "invalid token" }
+                fail TreeFault { kind: .Syntax, segments_rev: [], expected: "number", found: "invalid token" }
             }
         },
         .List(items) => {
-            check_depth(ctx, limits, depth)?
+            check_depth_fast(limits, depth)?
             for i in 0..items.len() {
-                check_node(items[i], ctx.index(i), limits, depth + 1)?
+                let result = try check_node_fast(items[i], limits, depth + 1)
+                match move result {
+                    .Ok(_) => {},
+                    .Err(fault) => fail fault_with(move fault, .Index(i)),
+                }
             }
         },
         .Object { keys, values } => {
-            check_depth(ctx, limits, depth)?
+            check_depth_fast(limits, depth)?
             if keys.len() != values.len() {
-                fail Error { kind: .Syntax, context: ctx.clone(), expected: "paired keys and values", found: "malformed object" }
+                fail TreeFault { kind: .Syntax, segments_rev: [], expected: "paired keys and values", found: "malformed object" }
             }
             if keys.len() > limits.max_members {
-                fail Error { kind: .Limit, context: ctx.clone(), expected: "at most ${limits.max_members} members", found: "more members" }
+                fail TreeFault { kind: .Limit, segments_rev: [], expected: "at most ${limits.max_members} members", found: "more members" }
             }
-            let seen = std.Set.new<str>()
-            for i in 0..keys.len() {
-                let child = ctx.field(keys[i])
-                if !seen.insert(keys[i].clone()) {
-                    fail Error { kind: .DuplicateKey, context: child, expected: "one field", found: "duplicate" }
+            if keys.len() <= 16 {
+                for i in 0..keys.len() {
+                    let key = keys[i]
+                    for j in 0..i {
+                        if keys[j] == key {
+                            fail TreeFault { kind: .DuplicateKey, segments_rev: [.Field(key.clone())], expected: "one field", found: "duplicate" }
+                        }
+                    }
+                    let result = try check_node_fast(values[i], limits, depth + 1)
+                    match move result {
+                        .Ok(_) => {},
+                        .Err(fault) => fail fault_with(move fault, .Field(key.clone())),
+                    }
                 }
-                check_node(values[i], child, limits, depth + 1)?
+            } else {
+                let seen = std.Set.new<str>()
+                for i in 0..keys.len() {
+                    let key = keys[i]
+                    if !seen.insert(key.clone()) {
+                        fail TreeFault { kind: .DuplicateKey, segments_rev: [.Field(key.clone())], expected: "one field", found: "duplicate" }
+                    }
+                    let result = try check_node_fast(values[i], limits, depth + 1)
+                    match move result {
+                        .Ok(_) => {},
+                        .Err(fault) => fail fault_with(move fault, .Field(key.clone())),
+                    }
+                }
             }
         },
         .Null => {},
@@ -107,8 +201,8 @@ priv fn check_node(value: std.json.Value, ctx: Context, limits: Limits, depth: u
     }
 }
 
-priv fn check_depth(ctx: Context, limits: Limits, depth: u64) fails { Error } {
+priv fn check_depth_fast(limits: Limits, depth: u64) fails { TreeFault } {
     if depth >= limits.max_depth {
-        fail Error { kind: .Limit, context: ctx.clone(), expected: "at most ${limits.max_depth} nested containers", found: "deeper nesting" }
+        fail TreeFault { kind: .Limit, segments_rev: [], expected: "at most ${limits.max_depth} nested containers", found: "deeper nesting" }
     }
 }

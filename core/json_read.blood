@@ -1,0 +1,348 @@
+namespace hemawire
+
+// JSON text read straight into a value, without a `std.json.Value` in between.
+//
+// This path never explains a failure. It accepts only what the tree path accepts, with the same result, and gives up
+// with `Undecided` on everything else: bad syntax, a repeated key, a limit, a value the model refuses. The adapter then
+// reads the text again through the tree, which decides and builds the error with its path and position.
+
+/// The direct path gave no answer, and the caller repeats the work through `std.json.Value`. It is not an error of the
+/// input: the tree may still accept it.
+@derive(Copy, Eq, Show)
+pub struct Undecided {}
+
+/// One level of the path to the current value: the raw key between its quotes, as offsets, or an index when `to` is
+/// `std.u64.MAX`. Only a model that goes through the tree turns it into a `Segment`.
+@derive(Copy)
+struct JsonStep {
+    from: u64
+    to: u64
+}
+
+/// An object key or an enum name in the text: the offsets between the quotes.
+@derive(Copy)
+pub struct JsonKey {
+    priv from: u64
+    priv to: u64
+    priv escaped: bool
+}
+
+/// What a direct read carries besides the text and the cursor. Derived code and the library's own models use it. A
+/// manual `Model` does not need it.
+pub struct JsonReader {
+    priv depth: u64
+    priv limits: Limits
+    priv unknown: UnknownFields
+    priv duplicates: DuplicateKeys
+    priv steps: Vec<JsonStep>
+    // Keys of ignored members in the objects still open, compared when each object closes.
+    priv ignored: Vec<JsonStep>
+}
+
+/// Read exactly one document. The caller has already checked `limits` and the size of `input` with `check_input`.
+pub fn JsonReader.decode<T: Model>(input: str, unknown: UnknownFields, duplicates: DuplicateKeys, limits: Limits) -> T from {} fails { Undecided } {
+    let text: [u8] = input
+    let at: u64 = 0
+    let reader = JsonReader { depth: 0, limits, unknown, duplicates, steps: [], ignored: [] }
+    let out: T = Model.read_json(text, mut at, mut reader)?
+    if std.json.skip_ws(text, at) != text.len() { fail Undecided {} }
+    out
+}
+
+/// The default of `Model.read_json`: this value, and nothing around it, goes through the tree.
+pub fn JsonReader.through_value<T: Model + ?Discard>(text: [u8], mut at: u64, mut reader: JsonReader) -> T from {} fails { Undecided } {
+    let start = at
+    let value: std.json.Value = try { std.Json.from_json_at(text, mut at, reader.depth)? } catch { std.json.Bad { .. } => fail Undecided {} }
+    // The tree holds U+FFFD where the text has a lone surrogate.
+    if has_surrogate_escape(text[start..at]) { fail Undecided {} }
+    try { check_node_fast(value, reader.limits, reader.depth)? } catch { TreeFault { .. } => fail Undecided {} }
+    let ctx = Context {
+        format: .Json,
+        segments: json_path(text, reader.steps, reader.depth)?,
+        unknown: reader.unknown,
+        duplicates: reader.duplicates,
+    }
+    try { Model.from_value(value, ctx)? } catch { Error { .. } => fail Undecided {} }
+}
+
+/// Whether the text has `\uD8..` through `\uDF..`, in any case, paired or not. `\\ud800` is a false positive.
+pub fn has_surrogate_escape(text: [u8]) -> bool {
+    let at: u64 = 0
+    while true {
+        at = std.bytes.find_byte(text, at, text.len(), '\\')
+        if text.len() - at < 4 { return false }
+        if text[at + 1] == 'u' && (text[at + 2] == 'd' || text[at + 2] == 'D') {
+            let c = text[at + 3]
+            if c == '8' || c == '9' || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') { return true }
+        }
+        at += 1
+    }
+    false
+}
+
+fn json_path(text: [u8], steps: Vec<JsonStep>, depth: u64) -> Vec<Segment> fails { Undecided } {
+    let out = Vec.with_capacity<Segment>(depth)
+    for i in 0..depth {
+        let step = steps[i]
+        if step.to == std.u64.MAX {
+            out.push(.Index(step.from))
+        } else {
+            let name = try { std.json.key_str(text[step.from..step.to])? } catch { std.json.Bad { .. } => fail Undecided {} }
+            out.push(.Field(name))
+        }
+    }
+    out
+}
+
+/// Record the step below the container at `depth`. Each open container has one, set before a model that may need the
+/// path runs, so the vector never has a gap below `depth`.
+@inline @overflow(wrap)
+fn put_step(mut steps: Vec<JsonStep>, depth: u64, step: JsonStep) {
+    let at = depth - 1
+    if at < steps.len() { steps[at] = step } else { steps.push(step) }
+}
+
+/// Enter an object whose model declares `fields` members. Returns whether a member follows.
+@inline @overflow(wrap)
+pub fn JsonReader.open(text: [u8], mut at: u64, mut reader: JsonReader, fields: u64) -> bool from {} fails { Undecided } {
+    let p = std.json.skip_ws(text, at)
+    if p >= text.len() || text[p] != '{' || reader.depth >= reader.limits.max_depth || fields > reader.limits.max_members {
+        fail Undecided {}
+    }
+    reader.depth += 1
+    at = std.json.skip_ws(text, p + 1)
+    if at < text.len() && text[at] == '}' {
+        at += 1
+        return false
+    }
+    true
+}
+
+/// Move past the `,` or the `}` after a member. Returns whether another member follows.
+@inline(always) @overflow(wrap)
+pub fn JsonReader.more(text: [u8], mut at: u64) -> bool from {} fails { Undecided } {
+    let p = if at < text.len() && text[at] > ' ' { at } else { std.json.skip_ws(text, at) }
+    if p >= text.len() { fail Undecided {} }
+    at = p + 1
+    if text[p] == ',' { return true }
+    if text[p] == '}' { return false }
+    fail Undecided {}
+}
+
+/// Leave an object of `fields` declared members. `mark` is what `JsonReader.mark` returned on the way in.
+@inline @overflow(wrap)
+pub fn JsonReader.close(text: [u8], mut reader: JsonReader, mark: u64, fields: u64) from {} fails { Undecided } {
+    reader.depth -= 1
+    if reader.ignored.len() != mark { close_ignored(text, mut reader, mark, fields)? }
+}
+
+/// Where the ignored members of the object that was just opened begin.
+@inline(always)
+pub fn JsonReader.mark(reader: JsonReader) -> u64 {
+    reader.ignored.len()
+}
+
+// Up to this many keys are compared with each other. Above it a set keeps the work linear for hostile input.
+priv const FEW_KEYS: u64 = 32
+
+/// Ignored members count towards `max_members` and may not repeat a key either.
+@inline(never)
+fn close_ignored(text: [u8], mut reader: JsonReader, mark: u64, fields: u64) fails { Undecided } {
+    let count = reader.ignored.len() - mark
+    if count + fields > reader.limits.max_members { fail Undecided {} }
+    if count <= FEW_KEYS {
+        for i in mark..reader.ignored.len() {
+            let key = reader.ignored[i]
+            for j in mark..i {
+                let other = reader.ignored[j]
+                if key.to - key.from == other.to - other.from && text[key.from..key.to] == text[other.from..other.to] {
+                    fail Undecided {}
+                }
+            }
+        }
+    } else {
+        let seen = std.Set.new<str>()
+        for i in mark..reader.ignored.len() {
+            let key = reader.ignored[i]
+            let name = try { std.json.key_str(text[key.from..key.to])? } catch { std.json.Bad { .. } => fail Undecided {} }
+            if !seen.insert(name) { fail Undecided {} }
+        }
+    }
+    reader.ignored.truncate(mark)
+}
+
+/// Move past `"name":` when the text has exactly those bytes next. `length` is theirs, from 4 to 8, and `first` and
+/// `last` are the first and the last four of them.
+@inline(always) @overflow(wrap)
+pub fn JsonReader.next_is4(text: [u8], mut at: u64, length: u64, first: u32, last: u32) -> bool {
+    let p = if at < text.len() && text[at] == '"' { at } else { std.json.skip_ws(text, at) }
+    if p <= text.len() && text.len() - p >= length && std.bytes.load_u32_le(text, p) == first
+        && std.bytes.load_u32_le(text, p + length - 4) == last {
+        at = p + length
+        return true
+    }
+    false
+}
+
+/// `next_is4` for 8 to 16 bytes, by the first and the last eight.
+@inline(always) @overflow(wrap)
+pub fn JsonReader.next_is8(text: [u8], mut at: u64, length: u64, first: u64, last: u64) -> bool {
+    let p = if at < text.len() && text[at] == '"' { at } else { std.json.skip_ws(text, at) }
+    if p <= text.len() && text.len() - p >= length && std.bytes.load_u64_le(text, p) == first
+        && std.bytes.load_u64_le(text, p + length - 8) == last {
+        at = p + length
+        return true
+    }
+    false
+}
+
+/// `next_is4` for any length.
+@inline @overflow(wrap)
+pub fn JsonReader.next_is(text: [u8], mut at: u64, token: str) -> bool {
+    let want: [u8] = token
+    let p = std.json.skip_ws(text, at)
+    if p <= text.len() && text.len() - p >= want.len() && text[p..p + want.len()] == want {
+        at = p + want.len()
+        return true
+    }
+    false
+}
+
+/// A string that is compared and not kept, such as a key. A lone surrogate is refused here.
+@overflow(wrap)
+pub fn JsonReader.word(text: [u8], mut at: u64) -> JsonKey from {} fails { Undecided } {
+    let p = std.json.skip_ws(text, at)
+    if p >= text.len() || text[p] != '"' { fail Undecided {} }
+    let stop = std.json.stop_at(text, p + 1)
+    if stop < text.len() && text[stop] == '"' {
+        at = stop + 1
+        return JsonKey { from: p + 1, to: stop, escaped: false }
+    }
+    let .Some(span) = std.json.scan_string_span(text, p, .Reject) else { fail Undecided {} }
+    at = span.end
+    JsonKey { from: p + 1, to: span.end - 1, escaped: true }
+}
+
+/// The next key, in any order and spacing, and its `:`.
+@overflow(wrap)
+pub fn JsonReader.key(text: [u8], mut at: u64) -> JsonKey from {} fails { Undecided } {
+    let key = JsonReader.word(text, mut at)?
+    let p = std.json.skip_ws(text, at)
+    if p >= text.len() || text[p] != ':' { fail Undecided {} }
+    at = p + 1
+    key
+}
+
+@inline
+pub fn JsonKey.is(key: JsonKey, text: [u8], name: str) -> bool {
+    let raw = text[key.from..key.to]
+    if key.escaped { return std.json.key_eq(raw, name) }
+    let want: [u8] = name
+    raw.len() == want.len() && raw == want
+}
+
+/// Record the key of the member about to be read, `length` raw bytes that end before the `":` just passed.
+@inline(always) @overflow(wrap)
+pub fn JsonReader.at_last(at: u64, mut reader: JsonReader, length: u64) {
+    put_step(mut reader.steps, reader.depth, JsonStep { from: at - 2 - length, to: at - 2 })
+}
+
+/// Record the key of the member about to be read.
+@inline
+pub fn JsonReader.at_key(mut reader: JsonReader, key: JsonKey) {
+    put_step(mut reader.steps, reader.depth, JsonStep { from: key.from, to: key.to })
+}
+
+/// Read a member that did not come in the declared order. Kept out of line, since derived code already has an inlined
+/// read of each field.
+@inline(never)
+pub fn JsonReader.member<T: Model>(text: [u8], mut at: u64, mut reader: JsonReader) -> T from {} fails { Undecided } {
+    Model.read_json(text, mut at, mut reader)?
+}
+
+/// Check and pass over a member the model does not declare.
+pub fn JsonReader.ignore(text: [u8], mut at: u64, mut reader: JsonReader, key: JsonKey) from {} fails { Undecided } {
+    // Keys are compared by their raw bytes, and an escape could hide a repetition.
+    if reader.unknown == .Reject || key.escaped { fail Undecided {} }
+    reader.ignored.push(JsonStep { from: key.from, to: key.to })
+    skip_json(text, mut at, mut reader)?
+}
+
+/// Pass over one value, with every check the tree path makes on it.
+@overflow(wrap)
+fn skip_json(text: [u8], mut at: u64, mut reader: JsonReader) fails { Undecided } {
+    at = std.json.skip_ws(text, at)
+    if at >= text.len() { fail Undecided {} }
+    if text[at] == '"' {
+        let _ = JsonReader.word(text, mut at)?
+    } else if text[at] == '{' {
+        let more = JsonReader.open(text, mut at, mut reader, 0)?
+        let mark = JsonReader.mark(reader)
+        while more {
+            let key = JsonReader.key(text, mut at)?
+            if key.escaped { fail Undecided {} }
+            reader.ignored.push(JsonStep { from: key.from, to: key.to })
+            skip_json(text, mut at, mut reader)?
+            more = JsonReader.more(text, mut at)?
+        }
+        JsonReader.close(text, mut reader, mark, 0)?
+    } else if text[at] == '[' {
+        let more = open_list(text, mut at, mut reader)?
+        while more {
+            skip_json(text, mut at, mut reader)?
+            more = more_items(text, mut at)?
+        }
+        reader.depth -= 1
+    } else {
+        try { std.json.skip_value_at(text, mut at, 0)? } catch { std.json.Bad { .. } => fail Undecided {} }
+    }
+}
+
+/// Enter a list. Returns whether an item follows.
+@inline @overflow(wrap)
+fn open_list(text: [u8], mut at: u64, mut reader: JsonReader) -> bool fails { Undecided } {
+    let p = std.json.skip_ws(text, at)
+    if p >= text.len() || text[p] != '[' || reader.depth >= reader.limits.max_depth { fail Undecided {} }
+    reader.depth += 1
+    at = std.json.skip_ws(text, p + 1)
+    if at < text.len() && text[at] == ']' {
+        at += 1
+        return false
+    }
+    true
+}
+
+/// Move past the `,` or the `]` after an item. Returns whether another item follows.
+@inline(always) @overflow(wrap)
+fn more_items(text: [u8], mut at: u64) -> bool fails { Undecided } {
+    let p = if at < text.len() && text[at] > ' ' { at } else { std.json.skip_ws(text, at) }
+    if p >= text.len() { fail Undecided {} }
+    at = p + 1
+    if text[p] == ',' { return true }
+    if text[p] == ']' { return false }
+    fail Undecided {}
+}
+
+/// Move past `null` when it is next. What follows it is checked by the caller's next token.
+@inline(always) @overflow(wrap)
+fn next_is_null(text: [u8], mut at: u64) -> bool {
+    let p = if at < text.len() && text[at] > ' ' { at } else { std.json.skip_ws(text, at) }
+    if p < text.len() && text[p] == 'n' && text.len() - p >= 4 && std.bytes.load_u32_le(text, p) == 0x6c6c_756eu32 {
+        at = p + 4
+        return true
+    }
+    false
+}
+
+/// One string. The standard reader replaces a lone surrogate, which is refused here. An escape always takes more bytes
+/// than what it stands for, so only a string that got shorter needs that second look.
+@inline(always) @overflow(wrap)
+fn read_text(text: [u8], mut at: u64) -> str fails { Undecided } {
+    if at < text.len() && text[at] <= ' ' { at = std.json.skip_ws(text, at) }
+    let start = at
+    let out: str = try { std.json.get_str(text, mut at)? } catch { std.json.Bad { .. } => fail Undecided {} }
+    if at - start != out.len() + 2 {
+        if std.json.scan_string_span(text, start, .Reject) is .None { fail Undecided {} }
+    }
+    out
+}

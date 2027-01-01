@@ -29,6 +29,16 @@ echo '== a wide model stays within the deriver step budget'
     printf '}\n'
 } >consumer/wide.blood
 blood check --frozen
+
+echo '== a model with 175 required fields stays within the deriver step budget'
+{
+    printf 'namespace policy_consumer\n\n@derive(hemawire.Model)\npub struct Wide {\n'
+    for i in $(seq 1 175); do
+        printf '    pub a%s: u64\n' "$i"
+    done
+    printf '}\n'
+} >consumer/wide.blood
+blood check --frozen
 rm consumer/wide.blood
 
 echo '== refused attributes'
