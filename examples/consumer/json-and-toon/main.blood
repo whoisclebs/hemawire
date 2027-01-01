@@ -1,0 +1,17 @@
+namespace shop
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, hemawire.Error } {
+    // The first ID is 2^53 + 1, which a reader that goes through `f64` would change.
+    let json = r#"[{"id":9007199254740993,"customer":"Ana, Silva","total_cents":1990},{"id":42,"customer":"João","total_cents":3500}]"#
+    let orders = hemawire_json.decode<Vec<Order>>(json)?
+    let table = hemawire_toon.encode<Vec<Order>>(orders)?
+    std.sys.Stdio.write_out("$table\n")?
+
+    // The same table with text where the second order needs a number.
+    let wrong = "[2]{id,customer,total_cents}:\n  9007199254740993,\"Ana, Silva\",1990\n  42,João,abc"
+    let read: std.Result<Vec<Order>, hemawire.Error> = try hemawire_toon.decode<Vec<Order>>(wrong)
+    match read {
+        .Ok(_) => std.sys.Stdio.write_out("accepted\n")?,
+        .Err(error) => std.sys.Stdio.write_out("${error.report()}\n")?,
+    }
+}
