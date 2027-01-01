@@ -1,0 +1,75 @@
+namespace diagnostics_consumer
+
+priv const ORDER: str = r#"{"orderId":18446744073709551615,"status":"paid-in-full","buyer":{"fullName":"Ana","channel":"Web"},"lines":[{"skuCode":"b","qty":2},{"skuCode":"a","qty":1}],"stock":{"zeta":1,"alpha":2,"10":3,"2":4},"history":["Open","paid-in-full"],"by_status":{"z":"Cancelled","a":"Open"},"previous":null}"#
+
+priv fn read(source: str) -> Order fails { hemawire.Error } {
+    hemawire_json.decode<Order>(source)?
+}
+
+/// The category, path and expectation of an input that has to fail.
+priv fn refusal(source: str) -> (hemawire.ErrorKind, str, str, str) {
+    try {
+        let _ = read(source)?
+        (.Syntax, "accepted", "", "")
+    } catch {
+        hemawire.Error { kind, context, expected, found } => (kind, context.path(), expected, found),
+    }
+}
+
+priv fn with(old: str, new: str) -> str {
+    ORDER.replace(old, new)
+}
+
+test "nested models, unit enums and ordered maps write back byte for byte" {
+    let order = read(ORDER)?
+    assert order.status == .Paid
+    assert order.history.len() == 2
+    assert order.previous is .None
+    assert hemawire_json.encode(order)? == ORDER
+}
+
+test "the same order goes through TOON with its member order" {
+    let text = hemawire_toon.encode(read(ORDER)?)?
+    assert text.contains("stock:\n  zeta: 1\n  alpha: 2\n  \"10\": 3\n  \"2\": 4")
+    let back = hemawire_toon.decode<Order>(text)?
+    assert hemawire_json.encode(back)? == ORDER
+}
+
+test "an alias is read and the external name is written" {
+    let order = read(with(r#""status":"paid-in-full""#, r#""status":"paid""#))?
+    assert order.status == .Paid
+    assert hemawire_json.encode(order)? == ORDER
+}
+
+test "an unknown variant fails without echoing the input" {
+    let (kind, path, expected, found) = refusal(with(r#""status":"paid-in-full""#, r#""status":"Paid""#))
+    assert kind == .Type
+    assert path == "$$.status"
+    assert expected == "one of Open, paid-in-full, paid, Cancelled"
+    assert found == "unknown variant"
+}
+
+test "a variant is not a number or null" {
+    let (kind, path, _, found) = refusal(with(r#""status":"paid-in-full""#, r#""status":1"#))
+    assert kind == .Type
+    assert path == "$$.status"
+    assert found == "number"
+    let (null_kind, _, _, null_found) = refusal(with(r#""status":"paid-in-full""#, r#""status":null"#))
+    assert null_kind == .Type
+    assert null_found == "null"
+}
+
+test "renamed fields keep their external names in nested paths" {
+    let (kind, path, _, _) = refusal(with(r#""qty":1"#, r#""qty":"1""#))
+    assert kind == .Type
+    assert path == "$$.lines[1].qty"
+    let (_, sku_path, _, _) = refusal(with(r#""skuCode":"a""#, r#""skuCode":false"#))
+    assert sku_path == "$$.lines[1].skuCode"
+    let (missing, name_path, _, _) = refusal(with(r#""fullName":"Ana","#, ""))
+    assert missing == .Missing
+    assert name_path == "$$.buyer.fullName"
+    let (_, channel_path, _, _) = refusal(with(r#""channel":"Web""#, r#""channel":"Store""#))
+    assert channel_path == "$$.buyer.channel"
+    let (_, history_path, _, _) = refusal(with(r#"["Open","#, r#"["Shut","#))
+    assert history_path == "$$.history[0]"
+}

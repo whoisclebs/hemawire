@@ -1,0 +1,6 @@
+@derive(hemawire.Model)
+pub enum Invalid {
+    Open,
+    @hemawire.Model(rename: "Open")
+    Paid,
+}
