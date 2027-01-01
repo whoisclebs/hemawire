@@ -1,0 +1,6 @@
+Package {
+    name: "build_sera_json"
+    entry: "build_sera_json.main"
+    caps: [.Stdio]
+    deps: [Dep { name: "sera", source: .Git { url: "https://github.com/m-srk/sera", rev: "d119c978bf722bf4be2978e61433478303295a83", path: "core" } }, Dep { name: "sera_json", source: .Git { url: "https://github.com/m-srk/sera", rev: "d119c978bf722bf4be2978e61433478303295a83", path: "json" } }]
+}

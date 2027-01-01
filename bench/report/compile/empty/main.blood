@@ -1,0 +1,6 @@
+/// The fixed cost of building any program that prints.
+namespace build_empty
+
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } { std.sys.Stdio.write_out("ok\n")? }
+}

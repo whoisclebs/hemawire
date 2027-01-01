@@ -1,0 +1,78 @@
+/// The loops of the dynamic operations.
+namespace hemawire_report
+
+priv fn parse_std(mut b: std.perf.Bencher, text: str) -> u64 {
+    let sum = 0u64
+    while b.step() {
+        let parsed: Option<std.json.Value> = try std.json.decode<std.json.Value>(text)
+        assert parsed is .Some(_)
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+
+priv fn parse_hema(mut b: std.perf.Bencher, text: str) -> u64 {
+    let sum = 0u64
+    while b.step() {
+        let parsed: Option<std.json.Value> = try hemawire_json.decode_value(text)
+        assert parsed is .Some(_)
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+
+priv fn write_std(mut b: std.perf.Bencher, value: std.json.Value) -> u64 {
+    let sum = 0u64
+    while b.step() { sum = sum.wrapping_add(std.json.encode(value).len()) }
+    sum
+}
+
+priv fn write_hema(mut b: std.perf.Bencher, value: std.json.Value) -> u64 {
+    let sum = 0u64
+    while b.step() {
+        let written: Option<str> = try hemawire_json.encode_value(value)
+        let .Some(text) = written else { assert false; return 0 }
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+
+/// From the same `std.json.Value` as HemaWire: the copy into the writer's tree, then the writing.
+priv fn toon_write_direct(mut b: std.perf.Bencher, value: std.json.Value) -> u64 {
+    let sum = 0u64
+    while b.step() {
+        let converted: Option<toon.Value> = try writer_tree(value)
+        let .Some(tree) = converted else { assert false; return 0 }
+        sum = sum.wrapping_add(toon.encode(tree).len())
+    }
+    sum
+}
+
+/// The writer on a tree built beforehand. Less work than the two above, so not a pair of theirs.
+priv fn toon_write_only(mut b: std.perf.Bencher, value: std.json.Value) -> u64 {
+    let converted: Option<toon.Value> = try writer_tree(value)
+    let .Some(tree) = converted else { assert false; return 0 }
+    let sum = 0u64
+    while b.step() { sum = sum.wrapping_add(toon.encode(tree).len()) }
+    sum
+}
+
+priv fn toon_write_hema(mut b: std.perf.Bencher, value: std.json.Value) -> u64 {
+    let sum = 0u64
+    while b.step() {
+        let written: Option<str> = try hemawire_toon.encode_value(value)
+        let .Some(text) = written else { assert false; return 0 }
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+
+priv fn toon_read_hema(mut b: std.perf.Bencher, text: str) -> u64 {
+    let sum = 0u64
+    while b.step() {
+        let parsed: Option<std.json.Value> = try hemawire_toon.decode_value(text)
+        assert parsed is .Some(_)
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}

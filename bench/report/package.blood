@@ -1,0 +1,22 @@
+Package {
+    name: "hemawire_report"
+    entry: "hemawire_report.main"
+    caps: [.Env, .Fs, .Stdio]
+    deps: [
+        Dep { name: "hemawire" },
+        Dep { name: "hemawire_json" },
+        Dep { name: "hemawire_toon" },
+        // Sera at the revision the task pins (MIT). Comparison only: no HemaWire package depends on it.
+        Dep { name: "sera", source: .Git { url: "https://github.com/m-srk/sera", rev: "d119c978bf722bf4be2978e61433478303295a83", path: "core" } },
+        Dep { name: "sera_json", source: .Git { url: "https://github.com/m-srk/sera", rev: "d119c978bf722bf4be2978e61433478303295a83", path: "json" } },
+        // The writer HemaWire reuses, and its own reader.
+        Dep {
+            name: "toon"
+            source: .Git {
+                url: "https://github.com/davidbasilefilho/toon-blood.git"
+                rev: "eb945b8690ad6e22d0ce70709af8184fc415ddce"
+            }
+            caps: []
+        },
+    ]
+}
