@@ -78,7 +78,9 @@ HemaWire does not convert it. Remove the quotes.
 [{"id":42,"customer":"João","total_cents":"3500"}]
 ```
 
-A syntax error from either reader can carry a position. An error from the model carries one in TOON and none in JSON.
+In JSON it is at line 1, column 44. A syntax error from either reader can carry a position, and an error from the
+model carries one in both formats. A value that is not in the document, such as a missing field, takes the position
+of its nearest ancestor.
 
 The error holds no field value and no copy of the document. Its path does contain member names, which come from the
 input for maps and unknown fields. `report()` cuts each name after

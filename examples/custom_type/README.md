@@ -6,7 +6,7 @@ through `hemawire_json` and `hemawire_toon`, alone or inside a derived struct.
 
 - [`account_id.blood`](account_id.blood): the type and its two functions.
 - [`account_id_tests.blood`](account_id_tests.blood): round trips in both formats, and each broken rule
-  refused at the path of the field. TOON errors also carry the line and column.
+  refused at the path of the field. The error also carries the line and column.
 
 ```sh
 blood test examples/custom_type
