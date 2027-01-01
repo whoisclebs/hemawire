@@ -4,7 +4,7 @@ namespace hemawire
 // nested structs go through their own `Model` impls.
 
 /// The deriver declared on `Model`. Every refusal happens before any code is built.
-@budget(max_steps: 200000)
+@budget(max_steps: 2000000)
 pub fn derive(s: std.meta.Schema) -> std.meta.DerivePlan {
     try {
         let fields = describe_fields(s)?
