@@ -1,0 +1,80 @@
+namespace hemawire
+
+test "booleans and text round trip without coercion" {
+    for raw in ["true", "false"] {
+        let value = std.json.Value.parse(raw)?
+        assert to_value(from_value<bool>(value, .{})?, .{})?.encode() == raw
+    }
+    for raw in [r#""""#, r#""001""#, r#""9007199254740993""#, r#""true""#, r#""null""#] {
+        let value = std.json.Value.parse(raw)?
+        assert to_value(from_value<str>(value, .{})?, .{})?.encode() == raw
+        assert (try from_value<u64>(value, .{})) is .Err(Error { kind: .Type, found: "str", .. })
+        assert (try from_value<i64>(value, .{})) is .Err(Error { kind: .Type, found: "str", .. })
+        assert (try from_value<f64>(value, .{})) is .Err(Error { kind: .Type, found: "str", .. })
+        assert (try from_value<bool>(value, .{})) is .Err(Error { kind: .Type, found: "str", .. })
+    }
+    for raw in ["null", "0", "1", "[]", "{}"] {
+        let value = std.json.Value.parse(raw)?
+        assert (try from_value<bool>(value, .{})) is .Err(Error { kind: .Type, expected: "bool", .. })
+        assert (try from_value<str>(value, .{})) is .Err(Error { kind: .Type, expected: "str", .. })
+    }
+}
+
+test "signed boundaries survive a round trip" {
+    for raw in ["-9223372036854775808", "-9007199254740993", "-1", "0", "9007199254740993", "9223372036854775807"] {
+        let value = std.json.Value.parse(raw)?
+        assert to_value(from_value<i64>(value, .{})?, .{})?.encode() == raw
+    }
+    assert from_value<i64>(std.json.Value.parse("9223372036854775807")?, .{})? == std.i64.MAX
+    assert from_value<i64>(std.json.Value.parse("-9223372036854775808")?, .{})? == std.i64.MIN
+    assert from_value<i64>(std.json.Value.parse("-0")?, .{})? == 0
+}
+
+test "all signed bit patterns round trip" (seed: u64, mut t: std.Tape) {
+    let n = t.draw<i64>()
+    assert from_value<i64>(to_value(n, .{})?, .{})? == n
+}
+
+test "integers just outside the range fail at their path" {
+    let ctx = Context {}.field("balance")
+    for raw in ["9223372036854775808", "-9223372036854775809", "99999999999999999999999"] {
+        let value = std.json.Value.parse(raw)?
+        let .Err(err) = try from_value<i64>(value, ctx) else { assert false; return }
+        assert err.kind == .Range && err.context.path() == "$$.balance"
+    }
+    let above = std.json.Value.parse("18446744073709551616")?
+    let .Err(err) = try from_value<u64>(above, ctx) else { assert false; return }
+    assert err.kind == .Range && err.context.path() == "$$.balance"
+}
+
+test "fractions, exponents and broken tokens are not integers" {
+    for raw in ["1.0", "1e2", "1E2", "-0.0"] {
+        let value = std.json.Value.parse(raw)?
+        assert (try from_value<i64>(value, .{})) is .Err(Error { kind: .Type, .. })
+    }
+    for raw in ["+1", "01", "1e", "2 ", "NaN", "Infinity", ""] {
+        let value: std.json.Value = .Number(std.json.Number { text: raw.clone() })
+        assert (try from_value<i64>(value, .{})) is .Err(Error { kind: .Syntax, .. })
+        assert (try from_value<f64>(value, .{})) is .Err(Error { kind: .Syntax, .. })
+    }
+}
+
+test "finite floats round trip" {
+    for n in [0.0f64, 1.5, -2.25, 0.1, 1.0e300, 5.0e-324] {
+        assert from_value<f64>(to_value(n, .{})?, .{})? == n
+    }
+    assert from_value<f64>(std.json.Value.parse("3")?, .{})? == 3.0
+}
+
+test "non finite floats fail in both directions" {
+    let ctx = Context {}.index(3)
+    for n in [std.f64.INFINITY, std.f64.NEG_INFINITY, std.f64.NAN] {
+        let .Err(err) = try to_value(n, ctx) else { assert false; return }
+        assert err.kind == .Range && err.context.path() == "$$[3]"
+    }
+    for raw in ["1e400", "-1e400"] {
+        let value = std.json.Value.parse(raw)?
+        let .Err(err) = try from_value<f64>(value, ctx) else { assert false; return }
+        assert err.kind == .Range && err.context.path() == "$$[3]"
+    }
+}

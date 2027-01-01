@@ -2,7 +2,7 @@
 
 Accepted in A1. The reasons are in [accepted.md](../decisions/accepted.md). A signature below is the interface other
 tasks may build against. Change it through the integrator, in the same PR that changes this file. Today `core/` has everything in
-the block below except the `@deriver` annotation (D2), `canonical_number` (C3) and every impl but `u64` (C2).
+the block below except the `@deriver` annotation (D2) and `canonical_number` (C3).
 
 ## Layers
 

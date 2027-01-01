@@ -1,0 +1,52 @@
+namespace hemawire
+
+test "lists keep order and exact integers" {
+    let text = "[18446744073709551615,0,9007199254740993]"
+    let ids = from_value<Vec<u64>>(std.json.Value.parse(text)?, .{})?
+    assert ids.len() == 3 && ids[0] == std.u64.MAX && ids[2] == 9007199254740993
+    assert to_value(ids, .{})?.encode() == text
+    assert from_value<Vec<u64>>(std.json.Value.parse("[]")?, .{})?.is_empty()
+}
+
+test "a bad list element fails at its index, including nested lists" {
+    let ctx = Context { format: .Json }.field("rows")
+    let value = std.json.Value.parse(r#"[[1,2],[3,"private-value"]]"#)?
+    let .Err(err) = try from_value<Vec<Vec<i64>>>(value, ctx) else { assert false; return }
+    assert err.kind == .Type && err.context.path() == "$$.rows[1][1]"
+    assert err.context.format == .Json
+    assert !"$err".contains("private-value")
+    for raw in ["null", "{}", r#""[]""#] {
+        let other = std.json.Value.parse(raw)?
+        assert (try from_value<Vec<i64>>(other, .{})) is .Err(Error { kind: .Type, expected: "list", .. })
+    }
+}
+
+test "writing a list reports the failing index" {
+    let numbers = Vec.new<f64>()
+    numbers.push(1.0)
+    numbers.push(std.f64.NAN)
+    let .Err(err) = try to_value(numbers, Context {}.field("totals")) else { assert false; return }
+    assert err.kind == .Range && err.context.path() == "$$.totals[1]"
+}
+
+test "maps keep source order" {
+    let text = r#"{"z":1,"a":9007199254740993,"a.b":3}"#
+    let stock = from_value<std.Map<str, u64>>(std.json.Value.parse(text)?, .{})?
+    assert stock.len() == 3 && stock.get("a")? == 9007199254740993
+    assert to_value(stock, .{})?.encode() == text
+}
+
+test "a map rejects a repeated key and reports the key of a bad value" {
+    let twice = std.json.Value.parse(r#"{"a":1,"a":1}"#)?
+    let .Err(repeated) = try from_value<std.Map<str, u64>>(twice, .{}) else { assert false; return }
+    assert repeated.kind == .DuplicateKey && repeated.context.path() == "$$.a"
+    let bad = std.json.Value.parse(r#"{"a.b":-1}"#)?
+    let .Err(range) = try from_value<std.Map<str, u64>>(bad, .{}) else { assert false; return }
+    assert range.kind == .Range && range.context.path() == r#"$["a.b"]"#
+    let list = std.json.Value.parse("[]")?
+    assert (try from_value<std.Map<str, u64>>(list, .{})) is .Err(Error { kind: .Type, .. })
+    let keys = std.buf.new<str>()
+    keys.push("a")
+    let unpaired: std.json.Value = .Object { keys, values: std.buf.new<std.json.Value>() }
+    assert (try from_value<std.Map<str, u64>>(unpaired, .{})) is .Err(Error { kind: .Syntax, .. })
+}
