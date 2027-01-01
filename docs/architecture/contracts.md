@@ -22,10 +22,14 @@ All three declare `caps: []`. Adapters never import each other. No global mutabl
 @deriver(hemawire.derive, attrs: hemawire.Attrs,
     uses: [hemawire.required, hemawire.optional, hemawire.required_aliased, hemawire.optional_aliased,
         hemawire.present, hemawire.deny_unknown, hemawire.object, hemawire.object_omitting,
-        hemawire.Context.field, std.Option, hemawire.variant_text, hemawire.variant_index])
+        hemawire.Context.field, std.Option, hemawire.variant_text, hemawire.variant_index,
+        /* and the `JsonReader` and `JsonWriter` functions of the direct path */])
 pub trait Model {
     fn to_value(x: Self, ctx: Context) -> std.json.Value from {} fails { Error }
     fn from_value(value: std.json.Value, ctx: Context) -> Self from {} fails { Error }
+    // The direct path between JSON text and a value. The defaults go through the two functions above.
+    fn write_json(x: Self, mut writer: JsonWriter) from {} fails { Undecided }
+    fn read_json(text: [u8], mut at: u64, mut reader: JsonReader) -> Self from {} fails { Undecided }
 }
 
 @derive(Copy, Eq, Show)
@@ -85,6 +89,12 @@ pub fn check_input(length: u64, ctx: Context, limits: Limits) fails { Error }   
 pub fn check_tree(value: std.json.Value, ctx: Context, limits: Limits) fails { Error }
 pub fn canonical_number(text: str) -> Option<str>      // TOON 4.4 section 2 form, computed on digits
 
+// The direct path, for the JSON adapter and derived code
+pub struct Undecided {}                                // the tree has to decide. Not an error of the input
+pub fn JsonReader.decode<T: Model>(input: str, unknown: UnknownFields, duplicates: DuplicateKeys, limits: Limits) -> T from {} fails { Undecided }
+pub fn JsonWriter.encode<T: Model>(value: T, non_finite: NonFinite, limits: Limits) -> str from {} fails { Undecided }
+pub fn has_surrogate_escape(text: [u8]) -> bool        // JSON text that the standard reader has accepted
+
 // Impls: bool, str, i64, u64, f64 (finite), Vec<T>, Option<T>, std.Map<str, V>
 ```
 
@@ -109,6 +119,12 @@ Invariants:
   repeated key (`DuplicateKey`) and an exceeded limit (`Limit`). Adapters call it before writing.
 - Writing a non-finite `f64` fails with `Range`. It becomes `null` only when the caller asks with
   `non_finite: .Null` on the encode options, which reaches the model through `Context.non_finite`.
+- The direct path accepts only what the tree path accepts, with the same value or the same bytes. It fails with
+  `Undecided` on any error and whenever it is not sure, and may do so on valid input. The adapter then repeats the work
+  through the tree, which alone decides and builds the error.
+- A manual model implements `to_value` and `from_value` only. The default `write_json` and `read_json` build the tree of
+  that value and give it the same `Context` as the tree path. The other functions of `JsonReader` and `JsonWriter` are
+  public because derived code calls them from other packages. They are not meant for manual models and may change.
 - `canonical_number` returns `None` for an invalid token or an exponent beyond one billion.
 - An error carries category, format, path, expected and found. Never the document or a field value.
 - Lines and byte columns start at 1, list indexes at 0.
@@ -149,6 +165,8 @@ pub fn encode<T: hemawire.Model>(value: T, options: EncodeOptions = EncodeOption
 - `decode_value*` keeps repeated keys, as JSON allows them. `encode_value` refuses them. The typed `decode` has to call
   `check_tree` (J2), so that a repeated key never reaches a model unnoticed. Under `duplicates: .KeepFirst` or
   `.KeepLast` it calls `resolve_duplicates` first.
+- The typed `decode` and `encode` take the direct path first. An input that ends in an error is therefore read twice, and
+  once more to find the position.
 
 ## TOON: `hemawire_toon`
 

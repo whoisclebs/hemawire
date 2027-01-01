@@ -10,8 +10,21 @@ namespace hemawire_json
 /// the model through its context: derived models, and manual ones that call `hemawire.deny_unknown`, refuse undeclared members
 /// unless it is `.Ignore`. An error from the model carries the path of the field and the position of its value in
 /// `input`. A value that is not there, such as a missing field, takes the position of its nearest ancestor. The
-/// input is walked a second time to find it, only after a failure.
+/// input is walked again to find it, only after a failure.
+///
+/// The text is read straight into `T`. Only what that read cannot settle goes through a `std.json.Value`: an error, a
+/// repeated key that `options.duplicates` resolves, and the values of manual models.
 pub fn decode<T: hemawire.Model>(input: str, options: DecodeOptions = DecodeOptions {}) -> T from {} fails { hemawire.Error } {
+    hemawire.check_input(input.len(), .{ format: .Json }, options.limits)?
+    let direct: std.Result<T, hemawire.Undecided> = try hemawire.JsonReader.decode<T>(input, options.unknown, options.duplicates, options.limits)
+    match move direct {
+        .Ok(value) => value,
+        .Err(_) => decode_through_value<T>(input, options)?,
+    }
+}
+
+/// `decode` by way of the tree. It decides whatever the direct read does not, and builds every error.
+fn decode_through_value<T: hemawire.Model>(input: str, options: DecodeOptions) -> T from {} fails { hemawire.Error } {
     let bytes: [u8] = input
     let value = parse_raw_bytes(bytes, options.limits)?
     if options.duplicates == .Reject {
@@ -39,8 +52,17 @@ pub fn decode<T: hemawire.Model>(input: str, options: DecodeOptions = DecodeOpti
 }
 
 /// Write `value` as JSON, compact unless `options.indent` is set. The tree the model builds is checked
-/// as `encode_value` does.
+/// as `encode_value` does. Derived models and the library's own are written without one, with the same result.
 pub fn encode<T: hemawire.Model>(value: T, options: EncodeOptions = EncodeOptions {}) -> str from {} fails { hemawire.Error } {
+    let direct: std.Result<str, hemawire.Undecided> = try hemawire.JsonWriter.encode(value, options.non_finite, options.limits)
+    match move direct {
+        .Ok(compact) => if options.indent == 0 { compact } else { indented(compact, options.indent)? },
+        .Err(_) => encode_through_value(value, options)?,
+    }
+}
+
+/// `encode` by way of the tree. It decides whatever the direct write does not, and builds every error.
+fn encode_through_value<T: hemawire.Model>(value: T, options: EncodeOptions) -> str from {} fails { hemawire.Error } {
     let tree = hemawire.to_value(value, .{ format: .Json, non_finite: options.non_finite })?
     encode_value(tree, options)?
 }

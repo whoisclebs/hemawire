@@ -2,32 +2,14 @@ namespace hemawire_json
 
 // Dynamic JSON over `std.json`. `std.json.Bad` stops here.
 
-/// True when `input` contains `\uD8..` through `\uDF..` (any case). False positives such as
-/// `\\ud800` only take the checking pass, which agrees with the single pass on every other input.
-priv fn may_have_surrogate_escape(input: [u8]) -> bool {
-    if input.len() < 4 { return false }
-    let limit = input.len() - 3
-    for i in 0..limit {
-        if input[i] == '\\' && input[i + 1] == 'u' {
-            let c2 = input[i + 2]
-            if c2 == 'd' || c2 == 'D' {
-                let c3 = input[i + 3]
-                if (c3 >= '8' && c3 <= '9') || (c3 >= 'a' && c3 <= 'f') || (c3 >= 'A' && c3 <= 'F') {
-                    return true
-                }
-            }
-        }
-    }
-    false
-}
-
 /// Check input limits and parse JSON into `std.json.Value` without checking `max_members` or duplicates.
 fn parse_raw_bytes(input: [u8], limits: hemawire.Limits) -> std.json.Value from {} fails { hemawire.Error } {
     let ctx = hemawire.Context { format: .Json }
     hemawire.check_input(input.len(), ctx, limits)?
     // `Value` replaces a lone surrogate with U+FFFD and cannot refuse it, so a first pass runs
-    // whenever the bytes may contain a surrogate escape. That pass cannot build the value: `Doc` rewrites decimals.
-    if may_have_surrogate_escape(input) {
+    // whenever the bytes may contain a surrogate escape. A false positive such as `\\ud800` only takes that pass, which
+    // agrees with the single one on every other input. That pass cannot build the value: `Doc` rewrites decimals.
+    if hemawire.has_surrogate_escape(input) {
         let checked = try std.json.Doc.parse_bytes_with(input, .{ max_depth: limits.max_depth, surrogates: .Reject })
         if checked is .Err(bad) { fail syntax_error(bad, input) }
     }
@@ -68,7 +50,7 @@ pub fn encode_value(value: std.json.Value, options: EncodeOptions = EncodeOption
 
 /// Break `compact` into lines. Number and string tokens are copied as they are.
 /// Like compact output, the result has no size bound, so the standard writer's 64 MiB default is lifted.
-priv fn indented(compact: str, indent: u64) -> str fails { hemawire.Error } {
+fn indented(compact: str, indent: u64) -> str fails { hemawire.Error } {
     let options = std.json.PrettyOptions { indent, max_output: 18_446_744_073_709_551_615 }
     let result = try std.json.format_pretty_with(compact, options)
     match result {

@@ -13,6 +13,16 @@ impl Model for bool {
         }
         b
     }
+
+    @inline
+    fn write_json(x: Self, mut writer: JsonWriter) fails { Undecided } {
+        writer.out.push_bytes(if x { "true" } else { "false" })
+    }
+
+    @inline(always)
+    fn read_json(text: [u8], mut at: u64, mut _reader: JsonReader) -> bool fails { Undecided } {
+        try { std.Json.from_json(text, mut at)? } catch { std.json.Bad { .. } => fail Undecided {} }
+    }
 }
 
 /// Text stays text in both directions. A number is never turned into a string.
@@ -26,6 +36,16 @@ impl Model for str {
             fail Error { kind: .Type, context: ctx.clone(), expected: "str", found: type_name(value) }
         }
         s.clone()
+    }
+
+    @inline
+    fn write_json(x: Self, mut writer: JsonWriter) fails { Undecided } {
+        std.json.push_str(mut writer.out, x)
+    }
+
+    @inline(always)
+    fn read_json(text: [u8], mut at: u64, mut _reader: JsonReader) -> str fails { Undecided } {
+        read_text(text, mut at)?
     }
 }
 
@@ -80,6 +100,16 @@ impl Model for i64 {
         }
         fail Error { kind: .Range, context: ctx.clone(), expected: "i64", found: "integer" }
     }
+
+    @inline
+    fn write_json(x: Self, mut writer: JsonWriter) fails { Undecided } {
+        writer.out.push_i64(x)
+    }
+
+    @inline
+    fn read_json(text: [u8], mut at: u64, mut _reader: JsonReader) -> i64 fails { Undecided } {
+        try { std.Json.from_json(text, mut at)? } catch { std.json.Bad { .. } => fail Undecided {} }
+    }
 }
 
 /// Any number token is accepted and rounded to the nearest `f64`. Only finite values pass, in
@@ -104,5 +134,18 @@ impl Model for f64 {
             if std.f64.is_finite(n) { return n }
         }
         fail Error { kind: .Range, context: ctx.clone(), expected: "finite f64", found: "number" }
+    }
+
+    fn write_json(x: Self, mut writer: JsonWriter) fails { Undecided } {
+        // `put_f64` writes `null` for a number that is not finite.
+        if !std.f64.is_finite(x) && writer.non_finite == .Reject { fail Undecided {} }
+        let digits: [u8; 32] = [0u8; 32]
+        let length: u64 = 0
+        std.json.put_f64(mut digits, mut length, x)
+        writer.out.push_bytes(digits[0..length])
+    }
+
+    fn read_json(text: [u8], mut at: u64, mut _reader: JsonReader) -> f64 fails { Undecided } {
+        try { std.Json.from_json(text, mut at)? } catch { std.json.Bad { .. } => fail Undecided {} }
     }
 }

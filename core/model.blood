@@ -10,10 +10,29 @@ namespace hemawire
         hemawire.Context.field, std.Option, hemawire.variant_text, hemawire.variant_index,
         hemawire.from_value, hemawire.Context, hemawire.Error, hemawire.ErrorKind,
         hemawire.UnknownFields, hemawire.DuplicateKeys, hemawire.Segment,
-        std.buf.new, std.buf.push, std.buf.len, std.Vec.len, std.json.Value])
+        std.buf.new, std.buf.push, std.buf.len, std.Vec.len, std.json.Value,
+        hemawire.Undecided, hemawire.JsonKey, hemawire.JsonKey.is,
+        hemawire.JsonWriter.open, hemawire.JsonWriter.close, hemawire.JsonWriter.raw, hemawire.JsonWriter.raw_member,
+        hemawire.JsonWriter.at_last,
+        hemawire.JsonReader.open, hemawire.JsonReader.more, hemawire.JsonReader.close, hemawire.JsonReader.mark,
+        hemawire.JsonReader.next_is, hemawire.JsonReader.next_is4, hemawire.JsonReader.next_is8,
+        hemawire.JsonReader.word, hemawire.JsonReader.key, hemawire.JsonReader.member, hemawire.JsonReader.ignore,
+        hemawire.JsonReader.at_last, hemawire.JsonReader.at_key])
 pub trait Model {
     fn to_value(x: Self, ctx: Context) -> std.json.Value from {} fails { Error }
     fn from_value(value: std.json.Value, ctx: Context) -> Self from {} fails { Error }
+
+    /// The JSON text of `to_value`, without building the tree. Leave it out of a manual impl: the default writes this
+    /// value through `to_value`. An override has to write the same bytes, or give up with `Undecided`.
+    fn write_json(x: Self, mut writer: JsonWriter) from {} fails { Undecided } {
+        JsonWriter.through_value<Self>(x, mut writer)?
+    }
+
+    /// The same for reading: what `from_value` gives for the value at `at`, moving `at` past it. Leave it out of a
+    /// manual impl.
+    fn read_json(text: [u8], mut at: u64, mut reader: JsonReader) -> Self from {} fails { Undecided } {
+        JsonReader.through_value<Self>(text, mut at, mut reader)?
+    }
 }
 
 pub fn to_value<T: Model>(x: T, ctx: Context) -> std.json.Value from {} fails { Error } {
@@ -71,6 +90,17 @@ impl Model for u64 {
             fail Error { kind: .Type, context: ctx.clone(), expected: "u64", found: "number" }
         }
         fail Error { kind: .Range, context: ctx.clone(), expected: "u64", found: "integer" }
+    }
+
+    @inline
+    fn write_json(x: Self, mut writer: JsonWriter) fails { Undecided } {
+        writer.out.push_u64(x)
+    }
+
+    // The standard reader takes the same tokens as `from_value`: no sign, fraction, exponent or leading zero.
+    @inline(always)
+    fn read_json(text: [u8], mut at: u64, mut _reader: JsonReader) -> u64 fails { Undecided } {
+        try { std.Json.from_json(text, mut at)? } catch { std.json.Bad { .. } => fail Undecided {} }
     }
 }
 

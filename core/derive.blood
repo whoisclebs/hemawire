@@ -271,33 +271,7 @@ pub fn derive(s: std.meta.Schema) -> std.meta.DerivePlan {
                 }
             }
             let built = std.meta.push_expr(mut b, .StructInit { ty: target, type_args: [], fields: inits })
-            let tail = if defaulted.is_empty() {
-                built
-            } else {
-                let self_ty = std.meta.push_ty(mut b, .SelfType)
-                let out = std.meta.local(mut b, "hw_out")
-                let hw_value = std.meta.local(mut b, "hw_value")
-                let assign_steps: Vec<std.meta.Step> = [.Let { name: "hw_out", ty: self_ty, value: built }]
-                for pair in defaulted {
-                    let (member, fslot) = pair
-                    let found = std.meta.local(mut b, fslot)
-                    let some_pat = std.meta.push_pat(mut b, .Variant {
-                        ty: option,
-                        variant: "Some",
-                        fields: [std.meta.PatField { name: "value", pat: std.meta.bind_pat(mut b, "hw_value") }],
-                    })
-                    let wild = std.meta.push_pat(mut b, .Wildcard)
-                    let overwrite = std.meta.push_expr(mut b, .Match {
-                        scrutinee: move_expr(mut b, found),
-                        arms: [
-                            std.meta.arm(mut b, some_pat, assign_expr(mut b, field_expr(mut b, out, member), hw_value)),
-                            std.meta.arm(mut b, wild, std.meta.unit(mut b)),
-                        ],
-                    })
-                    assign_steps.push(.Do { expr: overwrite })
-                }
-                std.meta.seq(mut b, assign_steps, out)
-            }
+            let tail = over_defaults(mut b, option, built, defaulted)
             let body = std.meta.seq(mut b, decode_steps, tail)
 
             let setup_steps: Vec<std.meta.Step> = []
@@ -348,6 +322,8 @@ pub fn derive(s: std.meta.Schema) -> std.meta.DerivePlan {
         std.meta.emit(b, [
             std.meta.ImplFn { name: "to_value", overflow: .Default, body: write },
             std.meta.ImplFn { name: "from_value", overflow: .Default, body: checked },
+            std.meta.ImplFn { name: "write_json", overflow: .Default, body: derive_write_json(s, mut b, active)? },
+            std.meta.ImplFn { name: "read_json", overflow: .Wrap, body: derive_read_json(s, mut b, active)? },
         ])
     } catch {
         std.meta.Refused { field, reason } => .Refuse { field, reason },
@@ -450,6 +426,34 @@ priv fn select_field(mut b: std.meta.Builder, child: std.meta.Expr, parent: std.
     assign_expr(mut b, place, enum_fields(mut b, seg_def, [], "Field", [
         std.meta.FieldInit { name: "name", value: name },
     ]))
+}
+
+/// `built`, which has the declared defaults, with each field of `defaulted` (its name and the local that holds its
+/// `Option`) replaced when it was found.
+priv fn over_defaults(mut b: std.meta.Builder, option: std.meta.Def, built: std.meta.Expr, defaulted: Vec<(str, str)>) -> std.meta.Expr {
+    if defaulted.is_empty() { return built }
+    let self_ty = std.meta.push_ty(mut b, .SelfType)
+    let out = std.meta.local(mut b, "hw_out")
+    let hw_value = std.meta.local(mut b, "hw_value")
+    let steps: Vec<std.meta.Step> = [.Let { name: "hw_out", ty: self_ty, value: built }]
+    for pair in defaulted {
+        let (member, slot) = pair
+        let some_pat = std.meta.push_pat(mut b, .Variant {
+            ty: option,
+            variant: "Some",
+            fields: [std.meta.PatField { name: "value", pat: std.meta.bind_pat(mut b, "hw_value") }],
+        })
+        let wild = std.meta.push_pat(mut b, .Wildcard)
+        let overwrite = std.meta.push_expr(mut b, .Match {
+            scrutinee: move_expr(mut b, std.meta.local(mut b, slot)),
+            arms: [
+                std.meta.arm(mut b, some_pat, assign_expr(mut b, field_expr(mut b, out, member), hw_value)),
+                std.meta.arm(mut b, wild, std.meta.unit(mut b)),
+            ],
+        })
+        steps.push(.Do { expr: overwrite })
+    }
+    std.meta.seq(mut b, steps, out)
 }
 
 /// `match value { name => body }`: a binding that does not need the type written out.
