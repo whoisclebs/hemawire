@@ -1,0 +1,69 @@
+namespace encode_properties
+
+priv fn written(l: Layout, value: std.json.Value) -> str {
+    let result = try hemawire_toon.encode_value(value, hemawire_toon.EncodeOptions { delimiter: l.delimiter, indent: l.indent })
+    let .Ok(out) = result else { assert false; return "" }
+    out
+}
+
+priv fn records(mut t: std.Tape, pool: Vec<Sample>, columns: Vec<Column>, count: u64) -> Vec<Cell> {
+    let out: Vec<Cell> = []
+    for _ in 0..count { out.push(.Group(record(mut t, pool, columns))) }
+    out
+}
+
+test "records of one shape are written as one table" (seed: u64, mut t: std.Tape) {
+    let pool = scalars()
+    for _ in 0..8 {
+        let l = layout(mut t)
+        let columns = shape(mut t, 0, false)
+        let rows = records(mut t, pool, columns, 2 + t.pick(6))
+        std.test.assert_eq("table, seed $seed", written(l, document(l, pool, rows)), table(l, pool, rows))
+    }
+}
+
+// The same records are written twice: as they are, and with only one of them changed. The last row is the one
+// that a writer deciding early would miss, so every change is tried there, then on the first and on any row.
+test "one row of another shape turns the whole list into the list form" (seed: u64, mut t: std.Tape) {
+    let pool = scalars()
+    let all = changes()
+    for c in 0..all.len() {
+        for place in 0..3 {
+            let l = layout(mut t)
+            let columns = shape(mut t, 0, all[c] == .Flattened)
+            let count = 2 + t.pick(6)
+            let at = if place == 0 { count - 1 } else if place == 1 { 0 } else { t.pick(count) }
+            let rows = records(mut t, pool, columns, count)
+            let before = written(l, document(l, pool, rows))
+            std.test.assert_eq("before ${all[c]}, seed $seed", before, table(l, pool, rows))
+
+            let .Group(old) = rows[at] else { assert false; return }
+            let new = broken(mut t, pool, old, all[c])
+            let changed: Vec<Cell> = []
+            for i in 0..rows.len() {
+                if i == at {
+                    changed.push(copy_cell(new))
+                } else {
+                    changed.push(copy_cell(rows[i]))
+                }
+            }
+            let after = written(l, document(l, pool, changed))
+            std.test.assert_eq("${all[c]} at row $at of $count, seed $seed", after, list(l, pool, changed))
+        }
+    }
+}
+
+// The expected texts are themselves checked against one written out by hand.
+test "the model writes the two forms of the specification" {
+    let pool = scalars()
+    let l = Layout { delimiter: .Comma, indent: 2, under: .Some("items") }
+    let row: Vec<Member> = []
+    row.push(Member { key: key(0, 0), cell: .Scalar(3) })
+    let inner: Vec<Member> = []
+    inner.push(Member { key: key(0, 2), cell: .Scalar(24) })
+    row.push(Member { key: key(1, 0), cell: .Group(inner) })
+    let rows: Vec<Cell> = []
+    rows.push(.Group(row))
+    assert table(l, pool, rows) == "items[1]{c0,c1{\"k 0\"}}:\n  0,\"a,b\""
+    assert list(l, pool, rows) == "items[1]:\n  - c0: 0\n    c1:\n      \"k 0\": \"a,b\""
+}

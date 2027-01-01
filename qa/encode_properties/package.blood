@@ -1,0 +1,5 @@
+Package {
+    name: "encode_properties"
+    caps: []
+    deps: [Dep { name: "hemawire" }, Dep { name: "hemawire_toon" }]
+}
