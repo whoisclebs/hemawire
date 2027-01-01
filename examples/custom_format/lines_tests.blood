@@ -38,22 +38,22 @@ test "a derived model round trips without JSON text or TOON" {
 
 test "model errors keep the path" {
     let input = "object\nkey id\nnumber 1\nkey items\nlist\nobject\nkey sku\nstring A-1\nkey quantity\nstring two\nend\nend\nend"
-    assert report(input) == "value: Type at $$.items[0].quantity: expected u64, found str"
-    assert report("object\nkey id\nnumber 1\nend") == "value: Missing at $$.items: expected required field, found absent"
+    assert report(input) == "lines: Type at $$.items[0].quantity: expected u64, found str"
+    assert report("object\nkey id\nnumber 1\nend") == "lines: Missing at $$.items: expected required field, found absent"
 }
 
 test "broken input is refused" {
-    assert report("object\nkey id") == "value: Syntax at $$ (line 3, column 1): expected a value, found the end of the input"
-    assert report("list") == "value: Syntax at $$ (line 2, column 1): expected end, found the end of the input"
-    assert report("null\nnull") == "value: Syntax at $$ (line 2, column 1): expected the end of the input, found another line"
-    assert report("string \\x") == "value: Syntax at $$ (line 1, column 1): expected a known escape, found another escape"
-    assert report("number 01").starts_with("value: Syntax at $$: ")
-    assert report("object\nkey id\nnumber 1\nkey id\nnumber 2\nend").starts_with("value: DuplicateKey at ")
+    assert report("object\nkey id") == "lines: Syntax at $$ (line 3, column 1): expected a value, found the end of the input"
+    assert report("list") == "lines: Syntax at $$ (line 2, column 1): expected end, found the end of the input"
+    assert report("null\nnull") == "lines: Syntax at $$ (line 2, column 1): expected the end of the input, found another line"
+    assert report("string \\x") == "lines: Syntax at $$ (line 1, column 1): expected a known escape, found another escape"
+    assert report("number 01").starts_with("lines: Syntax at $$: ")
+    assert report("object\nkey id\nnumber 1\nkey id\nnumber 2\nend").starts_with("lines: DuplicateKey at ")
 }
 
 test "the depth limit stops before the stack does" {
     let lines = std.Vec.filled<str>(100000, "list")
-    assert report(std.text.join(lines, "\n")) == "value: Limit at $$: expected at most 128 levels, found deeper input"
+    assert report(std.text.join(lines, "\n")) == "lines: Limit at $$: expected at most 128 levels, found deeper input"
     let flat = decode_value("list\nlist\nend\nend", hemawire.Limits { max_depth: 2 })?
     assert encode_value(flat)? == "list\nlist\nend\nend"
 }

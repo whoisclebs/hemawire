@@ -11,7 +11,12 @@ An adapter does what [`lines.blood`](lines.blood) does:
 3. Check the tree with `hemawire.check_tree` before a model reads it or a writer writes it.
 4. Call `hemawire.from_value` and `hemawire.to_value`.
 
-One limit: `hemawire.Format` is a closed enum, so errors from this format say `value`.
+Every context it passes to the core is `hemawire.Context { format: .Named("lines") }`, so its errors
+name the format:
+
+```text
+lines: Type at $.items[0].quantity: expected u64, found str
+```
 
 It is a demonstration, not a format to use.
 
