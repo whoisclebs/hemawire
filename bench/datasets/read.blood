@@ -1,0 +1,26 @@
+/// `blood run --release hemawire_datasets.read.main` times disk reads alone, with nothing parsed.
+namespace hemawire_datasets.read
+
+const SAMPLES: u64 = 31
+
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        std.sys.Stdio.write_out("file\tbytes\tmedian_ns\tmin_ns\tmax_ns\n")?
+        let all = hemawire_datasets.specs()
+        for i in 0..all.len() {
+            for format in ["json", "toon"] {
+                let path = "out/${all[i].name}.$format"
+                let times: Vec<u64> = []
+                let bytes = 0u64
+                for _ in 0..SAMPLES {
+                    let start = std.perf.now_ns()
+                    let data = std.sys.Fs.read(path)?
+                    times.push(std.perf.now_ns() - start)
+                    bytes = data.len()
+                }
+                times.sort()
+                std.sys.Stdio.write_out("$path\t$bytes\t${times[SAMPLES / 2]}\t${times[0]}\t${times[SAMPLES - 1]}\n")?
+            }
+        }
+    }
+}

@@ -1,0 +1,17 @@
+/// `blood run hemawire_datasets.main -- [SEED]` writes every dataset to `out/`.
+namespace hemawire_datasets
+
+pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, toon.CommentLine } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let seed = if args.len() > 0 { std.num.parse_u64(args[0])? } else { SEED }
+        std.sys.Fs.make_dir_all("out")?
+        let all = specs()
+        for i in 0..all.len() {
+            let data = dataset(all[i].shape, all[i].rows, seed)?
+            std.sys.write_text("out/${all[i].name}.json", data.json)?
+            std.sys.write_text("out/${all[i].name}.toon", data.toon)?
+        }
+        std.sys.Stdio.write_out("wrote ${all.len() * 2} files to out/ with seed $seed\n")?
+    }
+}
