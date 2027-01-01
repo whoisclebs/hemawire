@@ -1,0 +1,72 @@
+namespace runner
+
+/// What a codec did with one input.
+@derive(Eq, Show)
+pub enum Outcome {
+    /// Exit 0. `output` is standard output.
+    Accepted { output: str }
+    /// Exit 3: the codec refused the input with a diagnostic of its own.
+    Rejected,
+    /// Exit 4: the adapter does not implement the operation. The case stays pending.
+    Unsupported,
+    /// Anything else: a trap, an uncaught failure, a signal or the time limit.
+    Crashed { reason: str }
+}
+
+pub struct Request {
+    pub id: str
+    pub operation: Operation
+    pub input_path: str
+    pub indent: u64
+    pub delimiter: str
+    pub strict: bool
+}
+
+pub service Adapter {
+    fn run(request: Request) -> Outcome
+}
+
+/// No codec: every case is reported as pending.
+pub layer Adapter.Absent: Adapter {
+    fn run(_request: Request) -> Outcome { .Unsupported }
+}
+
+pub fn operation_name(operation: Operation) -> str {
+    match operation {
+        .ToonEncode => "toon-encode",
+        .ToonDecode => "toon-decode",
+        .JsonParse => "json-parse",
+    }
+}
+
+/// Runs one process per case, so a crash or a hang fails that case and no other.
+/// The program receives `[args..] <operation> <input file> <indent> <delimiter> <strict>`.
+pub layer Adapter.Command(program: str, args: Vec<str>, timeout_ms: u64): Adapter needs { std.sys.Process } {
+    fn run(request: Request) -> Outcome {
+        let command = std.sys.command(program)
+        for extra in args { std.sys.arg(mut command, extra) }
+        std.sys.arg(mut command, operation_name(request.operation))
+        std.sys.arg(mut command, request.input_path)
+        std.sys.arg(mut command, "${request.indent}")
+        std.sys.arg(mut command, request.delimiter)
+        std.sys.arg(mut command, "${request.strict}")
+        std.sys.timeout(mut command, timeout_ms * 1_000_000)
+        try {
+            let output = std.sys.Process.run(command)?
+            Outcome.Accepted(output.stdout.clone())
+        } catch {
+            std.sys.Nonzero { output } => exit_outcome(output.status),
+            std.sys.IoError { .. } => Outcome.Crashed("did not finish: time limit or I/O error"),
+        }
+    }
+}
+
+priv fn exit_outcome(status: std.sys.Exit) -> Outcome {
+    match status {
+        .Code(3) => .Rejected,
+        .Code(4) => .Unsupported,
+        .Code(code) => .Crashed("exit code $code"),
+        .Signal(number) => .Crashed("signal $number"),
+        .Unknown => .Crashed("unknown exit state"),
+    }
+}

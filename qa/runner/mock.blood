@@ -1,0 +1,44 @@
+namespace runner.mock
+
+/// A simulated adapter for the self-test corpus. The first argument picks the
+/// behaviour: `good` answers correctly, `bad` is deliberately wrong and `crash` traps.
+/// The rest is the adapter protocol: operation, input file and three options.
+priv fn answer(operation: str, input: [u8]) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if operation == "json-parse" {
+        let parsed = try std.json.Value.parse_bytes(input)
+        return if parsed is .Ok(_) { 0 } else { 3 }
+    }
+    let text = std.text.from_utf8_lossy(input.to_vec())
+    let out = match (operation, text) {
+        ("toon-encode", "{\"id\":9007199254740993}") => "id: 9007199254740993",
+        ("toon-decode", "id: 9007199254740993") => "{\"id\":9007199254740993}",
+        _ => "",
+    }
+    if out.is_empty() { return 3 }
+    std.sys.Stdio.write_out(out)?
+    0
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let args = std.os.args()
+    if args.len() < 3 { return 2 }
+    match args[0] {
+        "good" => try {
+            answer(args[1], std.sys.Fs.read(args[2])?.view_of())?
+        } catch {
+            std.sys.IoError { .. } => 2,
+        },
+        // Accepts whatever it is given and always answers with the wrong value.
+        "bad" => try {
+            std.sys.Stdio.write_out("{\"id\":9007199254740992}")?
+            0
+        } catch {
+            std.sys.IoError { .. } => 2,
+        },
+        "crash" => {
+            assert false
+            0
+        },
+        _ => 2,
+    }
+}

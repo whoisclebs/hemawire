@@ -1,0 +1,9 @@
+// The fixture runner is its own workspace: it talks to codecs through a process
+// protocol, so it needs none of the HemaWire packages.
+Package {
+    name: "runner"
+    entry: "runner.main"
+    caps: [.Env, .Fs, .Process, .Stdio]
+    test_caps: [.Fs]
+    deps: []
+}

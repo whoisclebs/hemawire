@@ -1,0 +1,98 @@
+namespace runner
+
+@derive(Copy, Eq, Show)
+pub enum Status { Passed, Failed, Pending, Informational }
+
+pub struct Result_ {
+    pub id: str
+    pub feature: str
+    pub operation: Operation
+    pub expect: Expect
+    pub status: Status
+    /// `accept` or `reject`, for implementation-defined cases.
+    pub observed: Option<str> = .None
+    pub reason: Option<str> = .None
+}
+
+pub struct Verdict {
+    pub status: Status
+    pub observed: Option<str> = .None
+    pub reason: Option<str> = .None
+}
+
+priv fn passed() -> Verdict { Verdict { status: .Passed } }
+
+priv fn failed(reason: str) -> Verdict { Verdict { status: .Failed, reason: .Some(reason.clone()) } }
+
+/// Score one outcome. Pure, so every status can be pinned by a test.
+pub fn judge(case: Case, outcome: Outcome) -> Verdict {
+    match outcome {
+        .Unsupported => Verdict { status: .Pending, reason: .Some("the adapter does not implement this operation") },
+        .Crashed(reason) => failed("crash: $reason"),
+        .Rejected => match case.expect {
+            .Error | .Reject => passed(),
+            .Either => Verdict { status: .Informational, observed: .Some("reject") },
+            .Output | .Accept => failed("rejected a valid input"),
+        },
+        .Accepted(output) => match case.expect {
+            .Accept => passed(),
+            .Either => Verdict { status: .Informational, observed: .Some("accept") },
+            .Error | .Reject => failed("accepted an invalid input"),
+            .Output => compare(case, output),
+        },
+    }
+}
+
+priv fn compare(case: Case, output: str) -> Verdict {
+    // The reason names the kind of difference and never copies a value.
+    match case.operation {
+        .ToonEncode => {
+            let .Str(wanted) = case.expected else { return failed("the fixture expects no text") }
+            if output == wanted { passed() } else { failed("output differs from the expected bytes") }
+        },
+        .ToonDecode => {
+            let parsed = try std.json.Value.parse(output)
+            let .Ok(value) = parsed else { return failed("output is not JSON") }
+            if same_value(value, case.expected) { passed() } else { failed("decoded value differs") }
+        },
+        .JsonParse => passed(),
+    }
+}
+
+/// Run every case in suite order. Text inputs are written to `work` first.
+pub fn evaluate(suite: Suite, work: str) -> Vec<Result_> needs { Adapter, std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(work)?
+    let results: Vec<Result_> = []
+    for case in suite.cases {
+        let verdict = if case.skip is .Some(why) {
+            Verdict { status: .Pending, reason: .Some(why.clone()) }
+        } else {
+            let input_path = match case.input {
+                .File(path) => path.clone(),
+                .Text(text) => {
+                    let path = std.path.join(work, "input")
+                    std.sys.write_text(path, text)?
+                    path
+                },
+            }
+            judge(case, Adapter.run(Request {
+                id: case.id.clone(),
+                operation: case.operation,
+                input_path,
+                indent: case.indent,
+                delimiter: case.delimiter.clone(),
+                strict: case.strict,
+            }))
+        }
+        results.push(Result_ {
+            id: case.id.clone(),
+            feature: case.feature.clone(),
+            operation: case.operation,
+            expect: case.expect,
+            status: verdict.status,
+            observed: verdict.observed.clone(),
+            reason: verdict.reason.clone(),
+        })
+    }
+    results
+}

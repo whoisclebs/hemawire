@@ -1,0 +1,229 @@
+namespace runner
+
+/// Why a run cannot start. A corpus that differs from its inventory is never
+/// scored, because its expectations can no longer be trusted.
+@derive(Eq, Show)
+pub struct CorpusError {
+    pub subject: str
+    pub problem: str
+}
+
+@derive(Copy, Eq, Show)
+pub enum Operation { ToonEncode, ToonDecode, JsonParse }
+
+@derive(Copy, Eq, Show)
+pub enum Expect { Output, Error, Accept, Reject, Either }
+
+/// Where the adapter's input bytes come from.
+pub enum Input {
+    /// A corpus file, handed over untouched. It need not be UTF-8.
+    File { path: str }
+    Text { text: str }
+}
+
+pub struct Case {
+    pub id: str
+    pub feature: str
+    pub operation: Operation
+    pub expect: Expect
+    pub input: Input
+    pub expected: std.json.Value = .Null
+    pub indent: u64 = 2
+    pub delimiter: str = "comma"
+    pub strict: bool = true
+    /// Set when the case needs a newer specification than the inventory targets.
+    pub skip: Option<str> = .None
+}
+
+pub struct Suite {
+    pub format: str
+    pub repository: str
+    pub revision: str
+    pub cases: Vec<Case>
+}
+
+priv fn bad(subject: str, problem: str) -> CorpusError {
+    CorpusError { subject: subject.clone(), problem: problem.clone() }
+}
+
+priv fn member(value: std.json.Value, key: str, subject: str) -> std.json.Value fails { CorpusError } {
+    let .Some(found) = value.get_view(key) else { fail bad(subject, "missing member $key") }
+    found.to_owned()
+}
+
+priv fn text(value: std.json.Value, key: str, subject: str) -> str fails { CorpusError } {
+    let found = member(value, key, subject)?
+    let .Str(s) = found else { fail bad(subject, "$key is not a string") }
+    s.clone()
+}
+
+priv fn items(value: std.json.Value, key: str, subject: str) -> Vec<std.json.Value> fails { CorpusError } {
+    let found = member(value, key, subject)?
+    let .List(list) = found else { fail bad(subject, "$key is not a list") }
+    let out: Vec<std.json.Value> = []
+    for i in 0..list.len() { out.push(list[i].clone()) }
+    out
+}
+
+priv fn read_bytes(path: str) -> Vec<u8> needs { std.sys.Fs } fails { CorpusError } {
+    let result = try std.sys.Fs.read(path)
+    match move result {
+        .Ok(bytes) => bytes,
+        .Err(_) => fail bad(path, "cannot be read"),
+    }
+}
+
+priv fn read_json(path: str, bytes: [u8]) -> std.json.Value fails { CorpusError } {
+    let result = try std.json.Value.parse_bytes(bytes)
+    match move result {
+        .Ok(value) => value,
+        .Err(_) => fail bad(path, "is not valid JSON"),
+    }
+}
+
+priv fn check_digest(path: str, bytes: [u8], wanted: str) fails { CorpusError } {
+    if std.enc.hex_str(std.crypto.sha256(bytes)) != wanted {
+        fail bad(path, "differs from the inventory digest")
+    }
+}
+
+/// `major.minor` as one comparable number.
+priv fn version(text: str, subject: str) -> u64 fails { CorpusError } {
+    let parts = text.split(".")
+    if parts.len() != 2 { fail bad(subject, "unreadable spec version $text") }
+    let major: Option<u64> = try std.num.parse_u64(parts[0])
+    let minor: Option<u64> = try std.num.parse_u64(parts[1])
+    match (major, minor) {
+        (.Some(a), .Some(b)) => a * 1000 + b,
+        _ => fail bad(subject, "unreadable spec version $text"),
+    }
+}
+
+priv fn toon_case(id: str, feature: str, direction: str, entry: std.json.Value, file_version: str, target: str) -> Case fails { CorpusError } {
+    let operation: Operation = match direction {
+        "encode" => .ToonEncode,
+        "decode" => .ToonDecode,
+        _ => fail bad(id, "unknown category $direction"),
+    }
+    let should_error = match entry.get_view("shouldError") {
+        .Some(flag) => flag.clone().as_bool() == .Some(true),
+        .None => false,
+    }
+    let expect: Expect = if should_error { .Error } else { .Output }
+    let given = member(entry, "input", id)?
+    let input = if direction == "encode" {
+        given.encode()
+    } else {
+        let .Str(s) = given else { fail bad(id, "decode input is not a string") }
+        s.clone()
+    }
+    let case = Case { id: id.clone(), feature: feature.clone(), operation, expect, input: .Text(input) }
+    if !should_error { case.expected = member(entry, "expected", id)? }
+    if entry.get_view("options") is .Some(options) {
+        let .Object { keys, values } = options else { fail bad(id, "options is not an object") }
+        for i in 0..keys.len() {
+            let option = values[i].clone()
+            match keys[i] {
+                "indentSize" => {
+                    let .Some(n) = option.as_u64() else { fail bad(id, "indentSize is not an integer") }
+                    case.indent = n
+                },
+                "strict" => {
+                    let .Some(flag) = option.as_bool() else { fail bad(id, "strict is not a boolean") }
+                    case.strict = flag
+                },
+                "delimiter" => {
+                    let .Str(mark) = option else { fail bad(id, "delimiter is not a string") }
+                    case.delimiter = match mark {
+                        "," => "comma",
+                        "\t" => "tab",
+                        "|" => "pipe",
+                        _ => fail bad(id, "unknown delimiter"),
+                    }
+                },
+                // Running a case without an option it asks for would score the wrong behaviour.
+                _ => fail bad(id, "unknown option ${keys[i]}"),
+            }
+        }
+    }
+    let needed = match entry.get_view("minSpecVersion") {
+        .Some(found) => {
+            let .Str(s) = found else { fail bad(id, "minSpecVersion is not a string") }
+            s.clone()
+        },
+        .None => file_version.clone(),
+    }
+    if version(needed, id)? > version(target, id)? {
+        case.skip = .Some("needs spec $needed, newer than $target")
+    }
+    case
+}
+
+priv fn stem(path: str) -> str {
+    let parts = path.split("/")
+    parts[parts.len() - 1].replace(".json", "")
+}
+
+/// TOON cases in inventory order: files sorted by path, tests in file order.
+pub fn load_toon(inventory_path: str, corpus: str) -> Suite needs { std.sys.Fs } fails { CorpusError } {
+    let inventory = read_json(inventory_path, read_bytes(inventory_path)?.view_of())?
+    let source = member(inventory, "source", inventory_path)?
+    let target = text(source, "specVersion", inventory_path)?
+    let listed = items(inventory, "cases", inventory_path)?
+    let cases: Vec<Case> = []
+    for file in items(inventory, "files", inventory_path)? {
+        let path = text(file, "path", inventory_path)?
+        let full = std.path.join(corpus, path)
+        let bytes = read_bytes(full)?
+        check_digest(full, bytes.view_of(), text(file, "sha256", inventory_path)?)?
+        let fixture = read_json(full, bytes.view_of())?
+        let direction = text(fixture, "category", full)?
+        let file_version = text(fixture, "version", full)?
+        let tests = items(fixture, "tests", full)?
+        for i in 0..tests.len() {
+            let id = "$path#$i"
+            if cases.len() >= listed.len() || text(listed[cases.len()], "id", inventory_path)? != id {
+                fail bad(id, "is not the next case of the inventory")
+            }
+            cases.push(toon_case(id, stem(path), direction, tests[i], file_version, target)?)
+        }
+    }
+    if cases.len() != listed.len() { fail bad(inventory_path, "lists cases that the corpus lacks") }
+    Suite {
+        format: "toon",
+        repository: text(source, "repository", inventory_path)?,
+        revision: text(source, "revision", inventory_path)?,
+        cases,
+    }
+}
+
+/// The second word of a JSONTestSuite file name, such as `number` in `y_number_0e1.json`.
+priv fn json_feature(id: str) -> str {
+    let words = stem(id).split("_")
+    if words.len() > 1 { words[1].clone() } else { "other" }
+}
+
+/// JSONTestSuite cases in inventory order. The input stays a file of raw bytes.
+pub fn load_json(inventory_path: str, corpus: str) -> Suite needs { std.sys.Fs } fails { CorpusError } {
+    let inventory = read_json(inventory_path, read_bytes(inventory_path)?.view_of())?
+    let source = member(inventory, "source", inventory_path)?
+    let cases: Vec<Case> = []
+    for entry in items(inventory, "cases", inventory_path)? {
+        let id = text(entry, "id", inventory_path)?
+        let expect: Expect = match text(entry, "expect", id)? {
+            "accept" => .Accept,
+            "reject" => .Reject,
+            "implementation-defined" => .Either,
+            _ => fail bad(id, "unknown expectation"),
+        }
+        let path = std.path.join(corpus, id)
+        check_digest(path, read_bytes(path)?.view_of(), text(entry, "sha256", id)?)?
+        cases.push(Case { id: id.clone(), feature: json_feature(id), operation: .JsonParse, expect, input: .File(path) })
+    }
+    Suite {
+        format: "json",
+        repository: text(source, "repository", inventory_path)?,
+        revision: text(source, "revision", inventory_path)?,
+        cases,
+    }
+}

@@ -1,0 +1,131 @@
+namespace runner
+
+@derive(std.Json, Copy)
+pub struct Counts {
+    pub passed: u64 = 0
+    pub failed: u64 = 0
+    pub pending: u64 = 0
+    pub informational: u64 = 0
+}
+
+/// One row of totals: a direction, or a direction and a feature.
+@derive(std.Json)
+pub struct Group {
+    pub direction: str
+    pub feature: Option<str> = .None
+    pub counts: Counts
+    /// `passed / (passed + failed)`. Absent when nothing was scored, and always for
+    /// implementation-defined cases.
+    pub pass_rate: Option<f64> = .None
+}
+
+@derive(std.Json)
+pub struct CaseReport {
+    pub id: str
+    pub direction: str
+    pub feature: str
+    pub status: str
+    pub observed: Option<str> = .None
+    pub reason: Option<str> = .None
+}
+
+@derive(std.Json)
+pub struct Report {
+    pub format: str
+    pub repository: str
+    pub revision: str
+    pub commit: str
+    pub blood: str
+    /// False while any case is pending: a partial run is not a conformance claim.
+    pub complete: bool
+    pub totals: Counts
+    pub directions: Vec<Group>
+    pub features: Vec<Group>
+    pub cases: Vec<CaseReport>
+}
+
+/// Expected errors have their own directions, apart from the expected values.
+pub fn direction_name(operation: Operation, expect: Expect) -> str {
+    match expect {
+        .Accept => "accept",
+        .Reject => "reject",
+        .Either => "implementation-defined",
+        .Output => if operation == .ToonEncode { "encode" } else { "decode-value" },
+        .Error => if operation == .ToonEncode { "encode-error" } else { "decode-error" },
+    }
+}
+
+priv fn status_name(status: Status) -> str {
+    match status {
+        .Passed => "passed",
+        .Failed => "failed",
+        .Pending => "pending",
+        .Informational => "informational",
+    }
+}
+
+priv fn add(counts: Counts, status: Status) -> Counts {
+    let next = counts
+    match status {
+        .Passed => { next.passed = next.passed + 1 },
+        .Failed => { next.failed = next.failed + 1 },
+        .Pending => { next.pending = next.pending + 1 },
+        .Informational => { next.informational = next.informational + 1 },
+    }
+    next
+}
+
+priv fn rate(direction: str, counts: Counts) -> Option<f64> {
+    let scored = counts.passed + counts.failed
+    if scored == 0 || direction == "implementation-defined" { return .None }
+    .Some(counts.passed.to_f64() / scored.to_f64())
+}
+
+/// Totals in order of first appearance, which follows the stable case order.
+priv fn grouped(results: Vec<Result_>, by_feature: bool) -> Vec<Group> {
+    let groups: Vec<Group> = []
+    let slots: Map<str, u64> = Map.new()
+    for result in results {
+        let direction = direction_name(result.operation, result.expect)
+        let key = if by_feature { "$direction/${result.feature}" } else { direction.clone() }
+        if !slots.contains(key) {
+            slots.insert(key.clone(), groups.len())
+            let feature: Option<str> = if by_feature { .Some(result.feature.clone()) } else { .None }
+            groups.push(Group { direction, feature, counts: Counts {} })
+        }
+        let slot = slots.lookup(key).unwrap_or(0)
+        groups[slot].counts = add(groups[slot].counts, result.status)
+    }
+    for i in 0..groups.len() {
+        groups[i].pass_rate = rate(groups[i].direction, groups[i].counts)
+    }
+    groups
+}
+
+pub fn report(suite: Suite, results: Vec<Result_>, commit: str, blood: str) -> Report {
+    let totals = Counts {}
+    let cases: Vec<CaseReport> = []
+    for result in results {
+        totals = add(totals, result.status)
+        cases.push(CaseReport {
+            id: result.id.clone(),
+            direction: direction_name(result.operation, result.expect),
+            feature: result.feature.clone(),
+            status: status_name(result.status),
+            observed: result.observed.clone(),
+            reason: result.reason.clone(),
+        })
+    }
+    Report {
+        format: suite.format.clone(),
+        repository: suite.repository.clone(),
+        revision: suite.revision.clone(),
+        commit: commit.clone(),
+        blood: blood.clone(),
+        complete: totals.pending == 0,
+        totals,
+        directions: grouped(results, false),
+        features: grouped(results, true),
+        cases,
+    }
+}
