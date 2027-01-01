@@ -109,7 +109,7 @@ Invariants:
 - Lines and byte columns start at 1, list indexes at 0.
 
 The field matrix in [values.md](../decisions/values.md#field-mapping) is accepted. `Option<Option<T>>` is refused.
-The deriver accepts `rename`, `alias`, `omit_none`, `skip` and declared field defaults
+The deriver accepts `rename`, `alias`, `omit_none`, `skip`, `rename_all` on the type and declared field defaults
 ([attributes](../attributes.md)). Enums without data are read and written as their variant name.
 
 ## JSON: `hemawire_json`

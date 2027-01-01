@@ -1,0 +1,5 @@
+@derive(hemawire.Model)
+pub enum Invalid {
+    @hemawire.Model(rename_all: "kebab-case")
+    Open,
+}
