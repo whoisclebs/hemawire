@@ -31,7 +31,7 @@
 - **Errors with a path.** A `Range` error at `$[1].id` tells you the second order’s ID falls outside the range of a `u64`.
 - **Read just the fields you need.** The [`Reference` model](examples/reference.blood) takes only `id` from each order. It checks that the field appears exactly once, even when you skip `customer` and `total_cents`.
 
-> HemaWire is pre-1.0. Today you can use `@derive(hemawire.Model)` on structs with named fields, with [`rename`, `alias`, defaults, `omit_none` and `skip`](docs/attributes.md), or implement `hemawire.Model` by hand. Derived models reject undeclared fields by default. The [JSON](json/contract_tests.blood) and [TOON](toon/contract_tests.blood) packages contain contract tests. Typed `decode` and `encode` work for JSON and for TOON objects and simple tables ([orders example](examples/orders)). The other TOON forms are planned.
+> HemaWire is pre-1.0. Today you can use `@derive(hemawire.Model)` on structs with named fields, with [`rename`, `alias`, defaults, `omit_none` and `skip`](docs/attributes.md), or implement `hemawire.Model` by hand. Derived models reject undeclared fields by default. The [JSON](json/contract_tests.blood) and [TOON](toon/contract_tests.blood) packages contain contract tests. Typed `decode` and `encode` work for JSON and TOON ([orders example](examples/orders)). The TOON codec targets `toon-spec: 4.4`, with one exception: NaN and infinity fail instead of becoming `null` ([what is tested](docs/compatibility/README.md)).
 
 <details>
 <summary>Compatibility with Blood 0.0.30</summary>

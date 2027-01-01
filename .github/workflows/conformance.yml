@@ -1,0 +1,52 @@
+name: Conformance
+
+# Read-only: no secrets, no credentials and nothing is published.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: conformance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  matrix:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install native link tools
+        run: sudo apt-get update && sudo apt-get install -y clang lld
+      - name: Install pinned Blood compiler
+        run: ci/install-blood.sh
+      - name: Run the JSON and TOON conformance matrix
+        run: qa/gates/conformance/run.sh
+      - name: Show the report in the job summary
+        run: cat build/conformance/report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the report
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: conformance-report
+          path: build/conformance/
+          if-no-files-found: error
+
+  guide:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install native link tools
+        run: sudo apt-get update && sudo apt-get install -y clang lld
+      - name: Install pinned Blood compiler
+        run: ci/install-blood.sh
+      - name: Test the examples of the guide and the compatibility page
+        run: docs/guide/run.sh

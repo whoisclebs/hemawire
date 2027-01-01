@@ -31,7 +31,7 @@
 - **Identifique o pedido com erro.** Um erro `Range` em `$[1].id` indica que o ID do segundo pedido não cabe em um `u64`.
 - **Leia só os campos que interessam.** O [modelo `Reference`](examples/reference.blood) lê apenas o `id` de cada pedido. Mesmo ignorando `customer` e `total_cents`, ele verifica se o campo `id` aparece exatamente uma vez.
 
-> A HemaWire está em pré-1.0. Hoje você pode usar `@derive(hemawire.Model)` em structs com campos nomeados, com [`rename`, `alias`, valores padrão, `omit_none` e `skip`](docs/attributes.md), ou implementar `hemawire.Model` manualmente. Modelos derivados rejeitam, por padrão, campos não declarados. Os pacotes [JSON](json/contract_tests.blood) e [TOON](toon/contract_tests.blood) contêm testes de contrato. `decode` e `encode` tipados já funcionam para JSON e para objetos e tabelas simples em TOON ([exemplo de pedidos](examples/orders)). As demais formas do TOON estão nos planos.
+> A HemaWire está em pré-1.0. Hoje você pode usar `@derive(hemawire.Model)` em structs com campos nomeados, com [`rename`, `alias`, valores padrão, `omit_none` e `skip`](docs/attributes.md), ou implementar `hemawire.Model` manualmente. Modelos derivados rejeitam, por padrão, campos não declarados. Os pacotes [JSON](json/contract_tests.blood) e [TOON](toon/contract_tests.blood) contêm testes de contrato. `decode` e `encode` tipados já funcionam para JSON e TOON ([exemplo de pedidos](examples/orders)). O codec TOON segue `toon-spec: 4.4`, com uma exceção: NaN e infinito falham em vez de virar `null` ([o que foi testado](docs/compatibility/README.md)).
 
 <details>
 <summary>Compatibilidade com o Blood 0.0.30</summary>

@@ -9,7 +9,7 @@ conformance to JSON or TOON as a whole. The [guide](../guide/README.md) explains
 | --- | --- |
 | Compiler | Blood 0.0.30 |
 | JSON | [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259.html) |
-| TOON | [4.4](https://github.com/toon-format/spec/blob/v4.4.0/SPEC.md), a working draft |
+| TOON | [4.4](https://github.com/toon-format/spec/blob/v4.4.0/SPEC.md) (`toon-spec: 4.4`), a working draft |
 
 ## Features
 
@@ -23,23 +23,23 @@ conformance to JSON or TOON as a whole. The [guide](../guide/README.md) explains
 | One-line report of an error, `error.report()` | Tested | Tested | [error tests](../../core/error_tests.blood) |
 | Line and column in errors from a model | Not planned for 0.1.0 | Tested | `a wrong field is reported and can be corrected` |
 | Reading TOON lists, keyed tables and field groups | | Tested | `a TOON list reads back`, [read cases](../toon-read.md) |
+| NaN and ±Infinity | Refused with `Range` | Refused with `Range`. TOON 4.4 asks for `null`, a deliberate exception | [scalar tests](../../core/scalar_tests.blood) |
 | [Alias, default, skip and omitting `None`](../attributes.md) on derived fields | Tested | Tested through the shared models | [derive policy](../../qa/derive_policy/consumer/policy_tests.blood) |
 | Unit enums in derived models | **Planned** ([#36](https://github.com/whoisclebs/hemawire/issues/36)) | **Planned** | |
 | Converting between formats without a model | **Planned** as a demonstrated path ([#37](https://github.com/whoisclebs/hemawire/issues/37)) | **Planned** | |
 
 ## Conformance suites
 
-The TOON encode count is the one recorded in [gate 02](../gates/02.md), the decode counts come from the
-[read cases](../toon-read.md), and the JSON counts come from the
-[JSONTestSuite report](../../qa/json/report.md). A pending case has not been run successfully. The
-[TOON 4.4 checklist](../../qa/checklists/toon-4.4-conformance.md) maps each rule of the specification to its tests.
+The [conformance gate](../gates/03.md) runs both suites in CI and fails on a failed or pending case. The
+[TOON 4.4 checklist](../../qa/checklists/toon-4.4-conformance.md) and the
+[RFC 8259 list](../../qa/gates/conformance/rfc8259.md) map each requirement to its tests. One TOON requirement is a
+deliberate exception (NaN and ±Infinity above), so HemaWire does not claim full TOON conformance.
 
-| Suite | Result | Still to do |
-| --- | --- | --- |
-| TOON encode | 160 pass, 0 fail, 0 pending | |
-| TOON decode, values | 246 pass, 0 fail, 0 pending | |
-| TOON decode, errors | 158 refused as expected, 0 fail, 0 pending | Error categories and positions are not fixed by the suite |
-| JSONTestSuite | 95 of 95 accept and 188 of 188 reject pass. Of 35 implementation-defined cases, 10 are accepted and 25 rejected | |
+| Suite | Result |
+| --- | --- |
+| TOON encode | 160 of 160 pass |
+| TOON decode | 246 of 246 values pass and 158 of 158 expected errors are refused. The suite does not fix error categories or positions |
+| JSONTestSuite | 95 of 95 accept and 188 of 188 reject pass. Of 35 implementation-defined cases, 10 are accepted and 25 rejected, as [reported](../../qa/json/report.md) |
 
 ## Platforms
 

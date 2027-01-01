@@ -54,7 +54,5 @@ suite runs with `qa/gates/contracts/run.sh`. All results are for Blood 0.0.30 on
 
 ## Found outside these rows
 
-- The README does not state `toon-spec: 4.4`. Section 13 says implementations SHOULD declare it. Only the
-  [contracts](../architecture/contracts.md) do.
 - The decoder keeps a number as written (`1.5000` stays `1.5000`), where the reference returns `1.5`. The value is the
   same, and the [contracts](../architecture/contracts.md) ask for the token.
