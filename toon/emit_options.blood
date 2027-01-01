@@ -6,6 +6,7 @@ pub enum Delimiter { Comma, Tab, Pipe }
 
 @derive(Copy)
 pub struct EncodeOptions {
+    /// Spaces per level of indentation. At least 1.
     pub indent: u64 = 2
     pub delimiter: Delimiter = .Comma
     /// Bounds on the tree. `max_bytes` is about input and is not used when writing.

@@ -1,0 +1,2 @@
+    @hemawire.Model(omit_none: true)
+    pub note: Option<str> = .None

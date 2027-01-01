@@ -1,0 +1,122 @@
+namespace policy_consumer
+
+priv fn parse(source: str) -> std.json.Value fails { std.json.Bad } {
+    std.json.Value.parse_bytes(std.bytes.of_str(source).view_of())?
+}
+
+priv fn read(source: str) -> Job fails { std.json.Bad, hemawire.Error } {
+    hemawire.from_value<Job>(parse(source)?, hemawire.Context {})?
+}
+
+priv fn write(job: Job) -> str fails { hemawire.Error } {
+    hemawire.to_value(job, hemawire.Context {})?.encode()
+}
+
+/// The error category and path for an input that has to fail.
+priv fn refusal(source: str, unknown: hemawire.UnknownFields) -> (hemawire.ErrorKind, str) fails { std.json.Bad } {
+    let value = parse(source)?
+    try {
+        let _ = hemawire.from_value<Job>(value, hemawire.Context { unknown })?
+        (.Syntax, "accepted")
+    } catch {
+        hemawire.Error { kind, context, .. } => (kind, context.path()),
+    }
+}
+
+priv fn empty_refusal(source: str, unknown: hemawire.UnknownFields) -> hemawire.ErrorKind fails { std.json.Bad } {
+    let value = parse(source)?
+    try {
+        let _ = hemawire.from_value<Empty>(value, hemawire.Context { unknown })?
+        .Syntax
+    } catch {
+        hemawire.Error { kind, .. } => kind,
+    }
+}
+
+test "missing keys take the default, and None for an optional field" {
+    let job = read(r#"{"id":0,"jobName":""}"#)?
+    assert job.id == 0
+    assert job.name == ""
+    assert job.note is .None
+    assert job.tag is .None
+    assert job.retries == 3
+    assert job.label is .Some("new")
+    assert job.steps.len() == 0
+    assert job.secret == "local"
+    assert job.hidden is .None
+}
+
+test "zero, empty string and null are values, not missing keys" {
+    let job = read(r#"{"id":1,"jobName":"","note":"","tag":null,"retries":0,"label":null,"steps":[]}"#)?
+    assert job.note is .Some("")
+    assert job.tag is .None
+    assert job.retries == 0
+    assert job.label is .None
+    assert refusal(r#"{"id":1,"jobName":"a","retries":null}"#, .Reject)? == (.Type, "$$.retries")
+    assert refusal(r#"{"id":1,"jobName":"a","steps":null}"#, .Reject)? == (.Type, "$$.steps")
+    assert refusal(r#"{"id":null,"jobName":"a"}"#, .Reject)? == (.Type, "$$.id")
+    assert refusal(r#"{"jobName":"a"}"#, .Reject)? == (.Missing, "$$.id")
+    assert refusal(r#"{"id":1}"#, .Reject)? == (.Missing, "$$.jobName")
+}
+
+test "an alias is read and never written" {
+    let job = read(r#"{"id":1,"title":"a","memo":"b","tries":5}"#)?
+    assert job.name == "a"
+    assert job.note is .Some("b")
+    assert job.retries == 5
+    assert write(job)? == r#"{"id":1,"jobName":"a","note":"b","retries":5,"label":"new","steps":[]}"#
+}
+
+test "errors under an alias name the key the input used" {
+    assert refusal(r#"{"id":1,"title":2}"#, .Reject)? == (.Type, "$$.title")
+    assert refusal(r#"{"id":1,"jobName":"a","memo":2}"#, .Reject)? == (.Type, "$$.memo")
+    assert refusal(r#"{"id":1,"jobName":"a","tries":"5"}"#, .Reject)? == (.Type, "$$.tries")
+}
+
+test "two assignments of one field fail on the canonical name" {
+    for unknown in [hemawire.UnknownFields.Reject, hemawire.UnknownFields.Ignore] {
+        assert refusal(r#"{"id":1,"jobName":"a","title":"a"}"#, unknown)? == (.DuplicateKey, "$$.jobName")
+        assert refusal(r#"{"id":1,"title":null,"jobName":"a"}"#, unknown)? == (.DuplicateKey, "$$.jobName")
+        assert refusal(r#"{"id":1,"title":"a","title":"b"}"#, unknown)? == (.DuplicateKey, "$$.jobName")
+        assert refusal(r#"{"id":1,"jobName":"a","note":"x","memo":"y"}"#, unknown)? == (.DuplicateKey, "$$.note")
+        assert refusal(r#"{"id":1,"jobName":"a","retries":1,"tries":1}"#, unknown)? == (.DuplicateKey, "$$.retries")
+    }
+}
+
+test "the first failing field in declaration order is reported" {
+    assert refusal(r#"{"id":"x","jobName":"a","retries":"y"}"#, .Reject)? == (.Type, "$$.id")
+    assert refusal(r#"{"id":1,"jobName":"a","retries":"y","steps":0}"#, .Reject)? == (.Type, "$$.retries")
+}
+
+test "None is null unless the field omits it" {
+    assert write(read(r#"{"id":1,"jobName":"a","label":null}"#)?)? ==
+        r#"{"id":1,"jobName":"a","note":null,"retries":3,"label":null,"steps":[]}"#
+    assert write(read(r#"{"id":1,"jobName":"a","tag":""}"#)?)? ==
+        r#"{"id":1,"jobName":"a","note":null,"tag":"","retries":3,"label":"new","steps":[]}"#
+}
+
+test "a skipped field takes no input and is never written" {
+    assert refusal(r#"{"id":1,"jobName":"a","secret":"stolen"}"#, .Reject)? == (.Unknown, "$$.secret")
+    let ctx = hemawire.Context { unknown: .Ignore }
+    let value = parse(r#"{"id":1,"jobName":"a","secret":"stolen","hidden":9,"secret":2}"#)?
+    let job = hemawire.from_value<Job>(value, ctx)?
+    assert job.secret == "local"
+    assert job.hidden is .None
+    assert !write(job)?.contains("secret")
+
+    let session = hemawire.from_value<Session>(parse("{}")?, hemawire.Context {})?
+    assert session.handle.slot == 7
+    assert hemawire.to_value(session, hemawire.Context {})?.encode() == "{}"
+}
+
+test "unknown keys are refused by default and ignored on request" {
+    assert refusal(r#"{"id":1,"jobName":"a","nmae":"b"}"#, .Reject)? == (.Unknown, "$$.nmae")
+    assert refusal(r#"{"id":1,"jobName":"a","nmae":"b"}"#, .Ignore)? == (.Syntax, "accepted")
+}
+
+test "a value that is not an object is refused, even with no field on the wire" {
+    for unknown in [hemawire.UnknownFields.Reject, hemawire.UnknownFields.Ignore] {
+        assert refusal("1", unknown)? == (.Type, "$$")
+        assert empty_refusal("[]", unknown)? == .Type
+    }
+}
