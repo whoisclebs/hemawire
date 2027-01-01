@@ -1,0 +1,63 @@
+namespace custom_type
+
+priv fn sample() -> Vec<Account> {
+    // 2^53 + 1 and the largest u64: both would change in a reader that went through `f64`.
+    [
+        Account { id: AccountId { number: 9007199254740993 }, owner: "Ana" },
+        Account { id: AccountId { number: 18446744073709551615 }, owner: "João" },
+    ]
+}
+
+priv fn json_error(input: str) -> str {
+    match try hemawire_json.decode<Vec<Account>>(input) {
+        .Ok(_) => "accepted",
+        .Err(error) => error.report(),
+    }
+}
+
+priv fn toon_error(input: str) -> str {
+    match try hemawire_toon.decode<Vec<Account>>(input) {
+        .Ok(_) => "accepted",
+        .Err(error) => error.report(),
+    }
+}
+
+test "the identifier round trips through JSON and TOON" {
+    let json = hemawire_json.encode<Vec<Account>>(sample())?
+    assert json == r#"[{"id":"AC-9007199254740993-33","owner":"Ana"},{"id":"AC-18446744073709551615-60","owner":"João"}]"#
+    let toon = hemawire_toon.encode<Vec<Account>>(sample())?
+    assert toon == "[2]{id,owner}:\n  AC-9007199254740993-33,Ana\n  AC-18446744073709551615-60,João"
+
+    for decoded in [hemawire_json.decode<Vec<Account>>(json)?, hemawire_toon.decode<Vec<Account>>(toon)?] {
+        assert decoded.len() == 2
+        assert decoded[0].id == AccountId { number: 9007199254740993 }
+        assert decoded[1].id == AccountId { number: 18446744073709551615 }
+        assert decoded[1].owner == "João"
+    }
+}
+
+test "a wrong check is refused at the exact field in both formats" {
+    let json = json_error(r#"[{"id":"AC-42-42","owner":"Ana"},{"id":"AC-42-43","owner":"Bia"}]"#)
+    assert json == "json: Syntax at $$[1].id: expected the canonical spelling with its check digits, found another spelling"
+    let toon = toon_error("[2]{id,owner}:\n  AC-42-42,Ana\n  AC-42-43,Bia")
+    assert toon == "toon: Syntax at $$[1].id (line 3, column 3): expected the canonical spelling with its check digits, found another spelling"
+}
+
+test "each broken rule is refused" {
+    // Each case is a whole document, so the position of the broken value is the same in all of them.
+    let cases = [
+        ("42", "Type"),
+        (r#""AC-42""#, "Syntax"),
+        (r#""XX-42-42""#, "Syntax"),
+        (r#""AC-forty-42""#, "Range"),
+        (r#""AC-18446744073709551616-61""#, "Range"),
+        (r#""AC-042-42""#, "Syntax"),
+        (r#""AC-42-042""#, "Syntax"),
+        (r#""AC-+42-42""#, "Syntax"),
+    ]
+    for (id, kind) in cases {
+        let document = r#"[{"owner":"Ana","id":ID}]"#.replace("ID", id)
+        let report = json_error(document)
+        assert report.starts_with("json: $kind at $$[0].id: ")
+    }
+}
