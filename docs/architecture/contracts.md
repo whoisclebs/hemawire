@@ -107,7 +107,8 @@ Invariants:
   type.
 - `check_tree` fails on a number token that is not valid JSON (`Syntax`), unpaired keys and values (`Syntax`), a
   repeated key (`DuplicateKey`) and an exceeded limit (`Limit`). Adapters call it before writing.
-- Writing a non-finite `f64` fails with `Range`. It never becomes `null`.
+- Writing a non-finite `f64` fails with `Range`. It becomes `null` only when the caller asks with
+  `non_finite: .Null` on the encode options, which reaches the model through `Context.non_finite`.
 - `canonical_number` returns `None` for an invalid token or an exponent beyond one billion.
 - An error carries category, format, path, expected and found. Never the document or a field value.
 - Lines and byte columns start at 1, list indexes at 0.
@@ -124,7 +125,10 @@ pub struct DecodeOptions {
     pub duplicates: hemawire.DuplicateKeys = .Reject
     pub limits: hemawire.Limits = hemawire.Limits {}
 }
-pub struct EncodeOptions { pub limits: hemawire.Limits = hemawire.Limits {} }
+pub struct EncodeOptions {
+    pub non_finite: hemawire.NonFinite = .Reject
+    pub limits: hemawire.Limits = hemawire.Limits {}
+}
 
 pub fn decode_value_bytes(input: [u8], options: DecodeOptions = DecodeOptions {}) -> std.json.Value from {} fails { hemawire.Error }
 pub fn decode_value(input: str, options: DecodeOptions = DecodeOptions {}) -> std.json.Value from {} fails { hemawire.Error }
@@ -158,6 +162,7 @@ pub struct DecodeOptions {
 pub struct EncodeOptions {
     pub indent: u64 = 2
     pub delimiter: Delimiter = .Comma
+    pub non_finite: hemawire.NonFinite = .Reject
     pub limits: hemawire.Limits = hemawire.Limits {}
 }
 

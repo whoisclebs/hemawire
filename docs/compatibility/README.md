@@ -23,7 +23,7 @@ conformance to JSON or TOON as a whole. The [guide](../guide/README.md) explains
 | One-line report of an error, `error.report()` | Tested | Tested | [error tests](../../core/error_tests.blood) |
 | Line and column in errors from a model | Not planned for 0.1.0 | Tested | `a wrong field is reported and can be corrected` |
 | Reading TOON lists, keyed tables and field groups | | Tested | `a TOON list reads back`, [read cases](../toon-read.md) |
-| NaN and ±Infinity | Refused with `Range` | Refused with `Range`. TOON 4.4 asks for `null`, a deliberate exception | [scalar tests](../../core/scalar_tests.blood) |
+| Writing NaN or ±Infinity | Refused with `Range`, or `null` with `non_finite: .Null` | Refused with `Range` by default. TOON 4.4 asks for `null`, which `non_finite: .Null` writes | [scalar tests](../../core/scalar_tests.blood), [JSON](../../json/typed_tests.blood), [TOON](../../toon/typed_tests.blood) |
 | [Alias, default, skip and omitting `None`](../attributes.md) on derived fields | Tested | Tested through the shared models | [derive policy](../../qa/derive_policy/consumer/policy_tests.blood) |
 | [Enums without data](../attributes.md#enums-without-data) in derived models, with nested models and ordered maps | Tested | Tested | [derive diagnostics](../../qa/derive_diagnostics/consumer/shop_tests.blood) |
 | [Converting between formats without a model](../../examples/convert/README.md) | Tested | Tested | [convert tests](../../examples/convert/convert_tests.blood), [round trips](../../qa/transcode/run.sh) |
@@ -33,7 +33,10 @@ conformance to JSON or TOON as a whole. The [guide](../guide/README.md) explains
 The [conformance gate](../gates/03.md) runs both suites in CI and fails on a failed or pending case. The
 [TOON 4.4 checklist](../../qa/checklists/toon-4.4-conformance.md) and the
 [RFC 8259 list](../../qa/gates/conformance/rfc8259.md) map each requirement to its tests. One TOON requirement is a
-deliberate exception (NaN and ±Infinity above), so HemaWire does not claim full TOON conformance.
+deliberate exception of the default (NaN and ±Infinity above), so HemaWire does not claim full TOON conformance.
+`non_finite: .Null` on `hemawire_toon.EncodeOptions` makes the typed `encode` write `null` for an `f64` written through
+`hemawire.Model`. It is off unless a call sets it, and it changes nothing else: reading, `encode_value` and every other
+requirement are the same with or without it.
 
 | Suite | Result |
 | --- | --- |
