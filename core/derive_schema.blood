@@ -4,7 +4,8 @@ namespace hemawire
 pub struct FieldDescriptor {
     /// The declared name, used to read and build the struct.
     pub name: str
-    /// The external name: `rename` when written, the declared name otherwise.
+    /// The external name: `rename` when written, then the struct's `rename_all` rule, then the
+    /// declared name.
     pub wire_name: str
     pub ty: std.meta.Ty
     /// Whether the type is `Option<T>`.
@@ -30,9 +31,13 @@ pub fn describe_fields(s: std.meta.Schema) -> Vec<FieldDescriptor> fails { std.m
         fail std.meta.Refused { field: "", reason: "`$trait_path` supports only structs with named fields" }
     }
 
+    let rule = rename_rule(s)?
     let out: Vec<FieldDescriptor> = []
     for f in fields {
-        let wire_name = std.meta.attr_str(f.attrs, "rename", f.name)?
+        if std.meta.has_attr(f.attrs, "rename_all")? {
+            fail std.meta.Refused { field: f.name.clone(), reason: "`rename_all` goes on the struct, not on the field `${f.name}`" }
+        }
+        let wire_name = external_name(f.attrs, f.name, rule)?
         if wire_name == "" {
             fail std.meta.Refused { field: f.name.clone(), reason: "rename must not be empty" }
         }
