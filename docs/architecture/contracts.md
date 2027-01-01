@@ -101,6 +101,8 @@ pub fn encode<T: hemawire.Model>(value: T, options: EncodeOptions = EncodeOption
 - `std.json.Bad` never escapes. It becomes `Syntax` (or `Limit` for size and depth) with `format: .Json` and the
   position from `Bad.location` when there is one. Errors from the model have no position in 0.1.0.
 - Invalid UTF-8, a byte order mark and lone surrogates are rejected.
+- `decode_value*` keeps repeated keys, as JSON allows them. `encode_value` refuses them. The typed `decode` has to call
+  `check_tree` (J2), so that a repeated key never reaches a model unnoticed.
 
 ## TOON: `hemawire_toon`
 
