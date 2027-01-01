@@ -120,7 +120,10 @@ pub struct DecodeOptions {
     pub duplicates: hemawire.DuplicateKeys = .Reject
     pub limits: hemawire.Limits = hemawire.Limits {}
 }
-pub struct EncodeOptions { pub limits: hemawire.Limits = hemawire.Limits {} }
+pub struct EncodeOptions {
+    pub indent: u64 = 0
+    pub limits: hemawire.Limits = hemawire.Limits {}
+}
 
 pub fn decode_value_bytes(input: [u8], options: DecodeOptions = DecodeOptions {}) -> std.json.Value from {} fails { hemawire.Error }
 pub fn decode_value(input: str, options: DecodeOptions = DecodeOptions {}) -> std.json.Value from {} fails { hemawire.Error }
@@ -130,7 +133,8 @@ pub fn decode<T: hemawire.Model>(input: str, options: DecodeOptions = DecodeOpti
 pub fn encode<T: hemawire.Model>(value: T, options: EncodeOptions = EncodeOptions {}) -> str from {} fails { hemawire.Error }
 ```
 
-- Exactly one document. Output is compact JSON.
+- Exactly one document. Output is compact JSON. A non-zero `indent` writes one member or element per line with that
+  many spaces per level, at most 256, with no final newline. Tokens are the same as in compact output.
 - `std.json.Bad` never escapes. It becomes `Syntax` (or `Limit` for size and depth) with `format: .Json` and the
   position from `Bad.location` when there is one. Errors from the model have no position in 0.1.0.
 - Invalid UTF-8, a byte order mark and lone surrogates are rejected.

@@ -9,5 +9,7 @@ pub struct DecodeOptions {
 
 /// `limits.max_bytes` bounds input only, so writing does not apply it.
 pub struct EncodeOptions {
+    /// Spaces per nesting level. `0` writes compact JSON on one line. Above 256, 256 spaces are written.
+    pub indent: u64 = 0
     pub limits: hemawire.Limits = hemawire.Limits {}
 }

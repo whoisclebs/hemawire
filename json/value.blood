@@ -27,11 +27,25 @@ pub fn decode_value(input: str, options: DecodeOptions = DecodeOptions {}) -> st
     decode_value_bytes(bytes, options)?
 }
 
-/// Write compact JSON. The tree is checked first, because the standard writer turns a malformed
-/// number into `null` and drops unpaired keys.
+/// Write JSON, compact unless `options.indent` is set. The tree is checked first, because the standard
+/// writer turns a malformed number into `null` and drops unpaired keys.
 pub fn encode_value(value: std.json.Value, options: EncodeOptions = EncodeOptions {}) -> str from {} fails { hemawire.Error } {
     hemawire.check_tree(value, .{ format: .Json }, options.limits)?
-    value.encode()
+    let compact = value.encode()
+    if options.indent == 0 { return compact }
+    indented(compact, options.indent)?
+}
+
+/// Break `compact` into lines. Number and string tokens are copied as they are.
+/// Like compact output, the result has no size bound, so the standard writer's 64 MiB default is lifted.
+priv fn indented(compact: str, indent: u64) -> str fails { hemawire.Error } {
+    let options = std.json.PrettyOptions { indent, max_output: 18_446_744_073_709_551_615 }
+    let result = try std.json.format_pretty_with(compact, options)
+    match result {
+        .Ok(text) => text,
+        // Not reached for a checked tree. The error carries no text of the document.
+        .Err(_) => fail hemawire.Error { kind: .Syntax, context: hemawire.Context { format: .Json }, expected: "a tree the writer can indent", found: "a value it refused" },
+    }
 }
 
 /// Neither `expected` nor the token kind carries text from the document.

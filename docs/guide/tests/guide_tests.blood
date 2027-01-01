@@ -191,6 +191,16 @@ test "equivalence is by value, not by spelling" {
     assert hemawire_json.encode<Order>(hemawire_json.decode<Order>(shuffled)?)? == ordered
 }
 
+test "indented JSON keeps every digit" {
+    let compact = r#"{"id":9007199254740993,"customer":"Ana, Silva","total_cents":1990}"#
+    let pretty = r#"{
+  "id": 9007199254740993,
+  "customer": "Ana, Silva",
+  "total_cents": 1990
+}"#
+    assert hemawire_json.encode<Order>(hemawire_json.decode<Order>(compact)?, .{ indent: 2 })? == pretty
+}
+
 test "a TOON list reads back" {
     let written = r#"tags[2]: a,b"#
     let model = hemawire_json.decode<Tagged>(r#"{"tags":["a","b"]}"#)?
