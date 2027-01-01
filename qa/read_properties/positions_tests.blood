@@ -1,0 +1,198 @@
+/// A defect is planted at a known line, byte column and path, under a generated amount of nesting, and the
+/// diagnostic has to name exactly that place.
+namespace read_properties
+
+priv fn cases() -> u64 { 300 }
+
+struct Want {
+    kind: hemawire.ErrorKind
+    path: str
+    line: u64
+    column: u64
+}
+
+/// The lines of a document, each already indented for the top level.
+struct Case {
+    lines: Vec<str>
+    want: Want
+}
+
+priv fn add(mut out: Vec<str>, indent: str, text: str) { out.push("$indent$text") }
+
+/// A table of `width` numeric columns with one defect, chosen by `defect`: 0 an empty cell, 1 a short row, 2 an extra
+/// cell, 3 a cell of another type, 4 a wrong declared count.
+priv fn table(mut r: Rng, prefix: str, indent: str, mut lines: Vec<str>, defect: u64) -> Want {
+    let delimiters = [",", "\t", "|"]
+    let pick = r.below(3)
+    let delimiter = delimiters[pick].clone()
+    let mark = if pick == 0 { "" } else { delimiter.clone() }
+    let width = 2 + r.below(5)
+    let rows = 1 + r.below(6)
+    let bad_row = r.below(rows)
+    let bad_column = r.below(width)
+    // A tab before the first cell is indentation, not a delimiter. The test below pins that case.
+    if pick == 1 && defect == 0 && bad_column == 0 { bad_column = 1 }
+    let name = word(mut r)
+    let key = "t$name"
+    let table_path = "$prefix${segment(key)}"
+    let columns = ""
+    for c in 0..width {
+        if c > 0 { columns.push(delimiter) }
+        columns.push("c$c")
+    }
+    let declared = if defect == 4 { rows + 1 + r.below(1000) } else { rows }
+    let header_line = lines.len() + 1
+    add(mut lines, indent, "$key[$declared$mark]{$columns}:")
+    let want = Want { kind: .Syntax, path: table_path.clone(), line: header_line, column: indent.len() + 1 }
+    let row_indent = "$indent  "
+    for row in 0..rows {
+        // Comment lines are gone before parsing, but they keep their line numbers.
+        if r.below(4) == 0 { add(mut lines, row_indent, "# noise") }
+        let text = ""
+        let column: u64 = 0
+        let cells = width
+        if row == bad_row && defect == 1 { cells = width - 1 }
+        if row == bad_row && defect == 2 { cells = width + 1 }
+        for c in 0..cells {
+            if c > 0 { text.push(delimiter) }
+            let here = row_indent.len() + text.len() + 1
+            let value = r.below(100000)
+            if row == bad_row && c == bad_column && defect == 0 {
+                // An empty cell is an empty string, refused by the model as a number.
+                column = here
+            } else if row == bad_row && c == bad_column && defect == 3 {
+                column = here
+                text.push("zz")
+            } else {
+                if row == bad_row && c == width && defect == 2 { column = here }
+                text.push("$value")
+            }
+        }
+        if row == bad_row {
+            let line = lines.len() + 1
+            if defect == 0 || defect == 3 {
+                want = Want { kind: .Type, path: "$table_path[$row].c$bad_column", line, column }
+            } else if defect == 1 {
+                let missing = width - 1
+                want = Want { kind: .Syntax, path: "$table_path[$row].c$missing", line, column: row_indent.len() + text.len() + 1 }
+            } else if defect == 2 {
+                want = Want { kind: .Syntax, path: "$table_path[$row]", line, column }
+            }
+        }
+        add(mut lines, row_indent, text)
+    }
+    want
+}
+
+/// An inline array with one element of another type.
+priv fn inline(mut r: Rng, prefix: str, indent: str, mut lines: Vec<str>) -> Want {
+    let count = 1 + r.below(30)
+    let bad = r.below(count)
+    let name = word(mut r)
+    let key = "v$name"
+    let text = "$key[$count]: "
+    let column: u64 = 0
+    for i in 0..count {
+        if i > 0 { text.push(",") }
+        if i == bad {
+            column = indent.len() + text.len() + 1
+            text.push("true")
+        } else {
+            let value = r.below(1000)
+            text.push("$value")
+        }
+    }
+    let line = lines.len() + 1
+    add(mut lines, indent, text)
+    Want { kind: .Type, path: "$prefix${segment(key)}[$bad]", line, column }
+}
+
+/// `depth` objects around one defective array. The model is a map per object, so the type of every level is known.
+priv fn build(seed: u64, depth: u64, shape: u64) -> Case {
+    let r = Rng { state: seed }
+    let lines: Vec<str> = []
+    let path = "$$"
+    let indent = ""
+    for level in 0..depth {
+        let name = word(mut r)
+        add(mut lines, indent, "o$name:")
+        let key = "o$name"
+        path.push(segment(key))
+        indent.push("  ")
+        if r.below(3) == 0 { lines.push("") }
+    }
+    let want = if shape == 5 {
+        inline(mut r, path, indent, mut lines)
+    } else {
+        table(mut r, path, indent, mut lines, shape)
+    }
+    Case { lines, want }
+}
+
+priv fn joined(lines: Vec<str>, newline: str) -> str {
+    let out = ""
+    for i in 0..lines.len() {
+        if i > 0 { out.push(newline) }
+        out.push(lines[i])
+    }
+    out
+}
+
+/// One call per nesting level of the model.
+priv fn failure<T: hemawire.Model>(input: str) -> Option<hemawire.Error> {
+    match try hemawire_toon.decode<T>(input) {
+        .Ok(_) => .None,
+        .Err(error) => .Some(error.clone()),
+    }
+}
+
+priv fn failure_at(input: str, depth: u64, inline_array: bool) -> Option<hemawire.Error> {
+    if inline_array {
+        if depth == 0 { return failure<std.Map<str, Vec<u64>>>(input) }
+        if depth == 1 { return failure<std.Map<str, std.Map<str, Vec<u64>>>>(input) }
+        if depth == 2 { return failure<std.Map<str, std.Map<str, std.Map<str, Vec<u64>>>>>(input) }
+        return failure<std.Map<str, std.Map<str, std.Map<str, std.Map<str, Vec<u64>>>>>>(input)
+    }
+    if depth == 0 { return failure<std.Map<str, Vec<std.Map<str, u64>>>>(input) }
+    if depth == 1 { return failure<std.Map<str, std.Map<str, Vec<std.Map<str, u64>>>>>(input) }
+    if depth == 2 { return failure<std.Map<str, std.Map<str, std.Map<str, Vec<std.Map<str, u64>>>>>>(input) }
+    failure<std.Map<str, std.Map<str, std.Map<str, std.Map<str, Vec<std.Map<str, u64>>>>>>>(input)
+}
+
+priv fn check_shape(shape: u64) needs { std.test.Asserts } {
+    for seed in 0..cases() {
+        let depth = seed % 4
+        let case_ = build(seed * 16 + shape, depth, shape)
+        // Line numbers and byte columns do not depend on the line ending or on a byte order mark.
+        let input = joined(case_.lines, if seed % 5 == 0 { "\r\n" } else { "\n" })
+        if seed % 7 == 0 { input = "\u{FEFF}$input" }
+        let found = failure_at(input, depth, shape == 5)
+        let .Some(error) = found else {
+            std.test.fail_msg("shape $shape seed $seed was accepted: $input")
+            return
+        }
+        let at = error.context.position ?? hemawire.Position { line: 0, column: 0 }
+        let got = "${error.kind} ${error.context.path()} ${at.line}:${at.column}"
+        let want = case_.want
+        let wanted = "${want.kind} ${want.path} ${want.line}:${want.column}"
+        std.test.assert_eq("shape $shape seed $seed: got $got, want $wanted\n$input", got, wanted)
+    }
+}
+
+test "an empty cell is reported where it stands" { check_shape(0) }
+test "a short row is reported just past its last byte, at the first missing field" { check_shape(1) }
+test "an extra cell is reported at itself" { check_shape(2) }
+test "a cell of another type is reported at itself" { check_shape(3) }
+test "a wrong declared count is reported at the header" { check_shape(4) }
+test "an element of an inline array is reported at itself" { check_shape(5) }
+
+test "a tab that would open a row with an empty cell is refused as indentation" {
+    let found = failure<std.Map<str, Vec<std.Map<str, str>>>>("t[1\t]{a\tb}:\n  \t2")
+    let .Some(error) = found else {
+        std.test.fail_msg("the row was accepted")
+        return
+    }
+    let at = error.context.position ?? hemawire.Position { line: 0, column: 0 }
+    assert error.kind == .Syntax && at.line == 2 && at.column == 3
+    assert error.expected == "spaces for indentation"
+}
