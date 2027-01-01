@@ -7,19 +7,14 @@ impl<T: Model> Model for Vec<T> {
     fn to_value(x: Self, ctx: Context) -> std.json.Value fails { Error } {
         // The node holds `std.buf` storage, which is not `std.Vec`.
         let items = std.buf.new<std.json.Value>()
-        let empty = ctx.segments.is_empty() && ctx.position is .None
-        let sub = if empty { Context {} } else { child_context(ctx) }
-        let at: u64 = 0
-        try {
-            for i in 0..x.len() {
-                at = i
-                let v = if empty { to_value<T>(x[i], ctx)? } else { to_value<T>(x[i], sub)? }
-                items.push(move v)
-            }
-            .List(move items)
-        } catch {
-            err => fail wrap_segment_error(err, ctx, .Index(at)),
+        // Only the final segment changes between siblings.
+        let child = ctx.index(0)
+        let depth = ctx.segments.len()
+        for i in 0..x.len() {
+            child.segments[depth] = .Index(i)
+            items.push(to_value<T>(x[i], child)?)
         }
+        .List(move items)
     }
 
     fn from_value(value: std.json.Value, ctx: Context) -> Vec<T> fails { Error } {
@@ -27,19 +22,13 @@ impl<T: Model> Model for Vec<T> {
             fail Error { kind: .Type, context: ctx.clone(), expected: "list", found: type_name(value) }
         }
         let out = Vec.with_capacity<T>(items.len())
-        let empty = ctx.segments.is_empty() && ctx.position is .None
-        let sub = if empty { Context {} } else { child_context(ctx) }
-        let at: u64 = 0
-        try {
-            for i in 0..items.len() {
-                at = i
-                let v = if empty { from_value<T>(items[i], ctx)? } else { from_value<T>(items[i], sub)? }
-                out.push(move v)
-            }
-            out
-        } catch {
-            err => fail wrap_segment_error(err, ctx, .Index(at)),
+        let child = ctx.index(0)
+        let depth = ctx.segments.len()
+        for i in 0..items.len() {
+            child.segments[depth] = .Index(i)
+            out.push(from_value<T>(items[i], child)?)
         }
+        out
     }
 }
 
@@ -53,20 +42,14 @@ impl<V: Model> Model for std.Map<str, V> {
         let entries = x.values_view()
         let keys = std.buf.new<str>()
         let values = std.buf.new<std.json.Value>()
-        let empty = ctx.segments.is_empty() && ctx.position is .None
-        let sub = if empty { Context {} } else { child_context(ctx) }
-        let at: u64 = 0
-        try {
-            for i in 0..names.len() {
-                at = i
-                keys.push(names[i].clone())
-                let v = if empty { to_value<V>(entries[i], ctx)? } else { to_value<V>(entries[i], sub)? }
-                values.push(move v)
-            }
-            .Object { keys: move keys, values: move values }
-        } catch {
-            err => fail wrap_segment_error(err, ctx, .Field(names[at].clone())),
+        let child = ctx.field("")
+        let depth = ctx.segments.len()
+        for i in 0..names.len() {
+            child.segments[depth] = .Field(names[i].clone())
+            keys.push(names[i].clone())
+            values.push(to_value<V>(entries[i], child)?)
         }
+        .Object { keys: move keys, values: move values }
     }
 
     fn from_value(value: std.json.Value, ctx: Context) -> std.Map<str, V> fails { Error } {
@@ -82,6 +65,8 @@ impl<V: Model> Model for std.Map<str, V> {
             for i in 0..keys.len() { last.insert(keys[i].clone(), i) }
         }
         let out = std.Map.new<str, V>()
+        let child = ctx.field("")
+        let depth = ctx.segments.len()
         for i in 0..keys.len() {
             if out.contains(keys[i]) {
                 if ctx.duplicates == .Reject {
@@ -94,7 +79,8 @@ impl<V: Model> Model for std.Map<str, V> {
                 let found: std.Result<u64, std.NotFound> = try last.get(keys[i])
                 if found is .Ok(index) { at = index }
             }
-            out.insert(keys[i].clone(), decode_field<V>(values[at], keys[i], ctx)?)
+            child.segments[depth] = .Field(keys[i].clone())
+            out.insert(keys[i].clone(), from_value<V>(values[at], child)?)
         }
         out
     }

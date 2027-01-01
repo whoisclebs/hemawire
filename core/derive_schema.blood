@@ -79,12 +79,12 @@ pub fn describe_fields(s: std.meta.Schema) -> Vec<FieldDescriptor> fails { std.m
             }
             for other in out {
                 if other.skip { continue }
-                for name in [wire_name.clone(), alias.clone()] {
-                    if name != "" && (name == other.wire_name || name == other.alias) {
-                        fail std.meta.Refused {
-                            field: f.name.clone(),
-                            reason: "fields `${other.name}` and `${f.name}` use the external name `$name`",
-                        }
+                let primary = wire_name == other.wire_name || wire_name == other.alias
+                if primary || (alias != "" && (alias == other.wire_name || alias == other.alias)) {
+                    let name = if primary { wire_name.clone() } else { alias.clone() }
+                    fail std.meta.Refused {
+                        field: f.name.clone(),
+                        reason: "fields `${other.name}` and `${f.name}` use the external name `$name`",
                     }
                 }
             }

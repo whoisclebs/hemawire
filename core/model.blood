@@ -10,7 +10,7 @@ namespace hemawire
         hemawire.Context.field, std.Option, hemawire.variant_text, hemawire.variant_index,
         hemawire.from_value, hemawire.Context, hemawire.Error, hemawire.ErrorKind,
         hemawire.UnknownFields, hemawire.DuplicateKeys, hemawire.Segment,
-        std.buf.new, std.buf.push, std.buf.len, std.Vec.push, std.json.Value])
+        std.buf.new, std.buf.push, std.buf.len, std.Vec.len, std.json.Value])
 pub trait Model {
     fn to_value(x: Self, ctx: Context) -> std.json.Value from {} fails { Error }
     fn from_value(value: std.json.Value, ctx: Context) -> Self from {} fails { Error }

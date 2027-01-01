@@ -116,10 +116,10 @@ priv struct PathFault {
     found: str
 }
 
-priv fn path_fault_with(fault: PathFault, seg: hemawire.Segment) -> PathFault {
-    let segments_rev = fault.segments_rev.clone()
-    segments_rev.push(seg.clone())
-    PathFault { kind: fault.kind, segments_rev, expected: fault.expected.clone(), found: fault.found.clone() }
+priv fn path_fault_with(move fault: PathFault, move seg: hemawire.Segment) -> PathFault {
+    let out = move fault
+    out.segments_rev.push(move seg)
+    out
 }
 
 priv fn to_json_error(fault: PathFault) -> hemawire.Error {
@@ -139,7 +139,8 @@ priv fn to_json_error(fault: PathFault) -> hemawire.Error {
 /// `check_tree` would also refuse repeated keys, which a read must keep.
 /// The reader has already bounded the depth of the recursion.
 fn check_members(value: std.json.Value, max: u64) fails { hemawire.Error } {
-    match try check_members_fast(value, max) {
+    let result = try check_members_fast(value, max)
+    match move result {
         .Ok(_) => {},
         .Err(fault) => fail to_json_error(fault),
     }
@@ -149,9 +150,10 @@ priv fn check_members_fast(value: std.json.Value, max: u64) fails { PathFault } 
     match value {
         .List(items) => {
             for i in 0..items.len() {
-                match try check_members_fast(items[i], max) {
+                let result = try check_members_fast(items[i], max)
+                match move result {
                     .Ok(_) => {},
-                    .Err(fault) => fail path_fault_with(fault, .Index(i)),
+                    .Err(fault) => fail path_fault_with(move fault, .Index(i)),
                 }
             }
         },
@@ -160,9 +162,10 @@ priv fn check_members_fast(value: std.json.Value, max: u64) fails { PathFault } 
                 fail PathFault { kind: .Limit, segments_rev: [], expected: "at most $max members", found: "more members" }
             }
             for i in 0..keys.len() {
-                match try check_members_fast(values[i], max) {
+                let result = try check_members_fast(values[i], max)
+                match move result {
                     .Ok(_) => {},
-                    .Err(fault) => fail path_fault_with(fault, .Field(keys[i].clone())),
+                    .Err(fault) => fail path_fault_with(move fault, .Field(keys[i].clone())),
                 }
             }
         },
@@ -176,7 +179,8 @@ priv fn check_members_fast(value: std.json.Value, max: u64) fails { PathFault } 
 /// Check `max_members` and duplicate keys on a tree freshly built by `std.json.decode_value_bytes`,
 /// which has already guaranteed valid UTF-8, number tokens, paired object buffers, and depth.
 fn check_parsed_reject(value: std.json.Value, max: u64) fails { hemawire.Error } {
-    match try check_parsed_reject_fast(value, max) {
+    let result = try check_parsed_reject_fast(value, max)
+    match move result {
         .Ok(_) => {},
         .Err(fault) => fail to_json_error(fault),
     }
@@ -186,9 +190,10 @@ priv fn check_parsed_reject_fast(value: std.json.Value, max: u64) fails { PathFa
     match value {
         .List(items) => {
             for i in 0..items.len() {
-                match try check_parsed_reject_fast(items[i], max) {
+                let result = try check_parsed_reject_fast(items[i], max)
+                match move result {
                     .Ok(_) => {},
-                    .Err(fault) => fail path_fault_with(fault, .Index(i)),
+                    .Err(fault) => fail path_fault_with(move fault, .Index(i)),
                 }
             }
         },
@@ -204,9 +209,10 @@ priv fn check_parsed_reject_fast(value: std.json.Value, max: u64) fails { PathFa
                             fail PathFault { kind: .DuplicateKey, segments_rev: [.Field(key.clone())], expected: "one field", found: "duplicate" }
                         }
                     }
-                    match try check_parsed_reject_fast(values[i], max) {
+                    let result = try check_parsed_reject_fast(values[i], max)
+                    match move result {
                         .Ok(_) => {},
-                        .Err(fault) => fail path_fault_with(fault, .Field(key.clone())),
+                        .Err(fault) => fail path_fault_with(move fault, .Field(key.clone())),
                     }
                 }
             } else {
@@ -216,9 +222,10 @@ priv fn check_parsed_reject_fast(value: std.json.Value, max: u64) fails { PathFa
                     if !seen.insert(key.clone()) {
                         fail PathFault { kind: .DuplicateKey, segments_rev: [.Field(key.clone())], expected: "one field", found: "duplicate" }
                     }
-                    match try check_parsed_reject_fast(values[i], max) {
+                    let result = try check_parsed_reject_fast(values[i], max)
+                    match move result {
                         .Ok(_) => {},
-                        .Err(fault) => fail path_fault_with(fault, .Field(key.clone())),
+                        .Err(fault) => fail path_fault_with(move fault, .Field(key.clone())),
                     }
                 }
             }

@@ -112,7 +112,8 @@ priv struct TreeFault {
 /// `null` and drops unpaired keys. Does not check `max_bytes`.
 pub fn check_tree(value: std.json.Value, ctx: Context, limits: Limits) fails { Error } {
     check_settings(ctx, limits)?
-    match try check_node_fast(value, limits, 0) {
+    let result = try check_node_fast(value, limits, 0)
+    match move result {
         .Ok(_) => {},
         .Err(fault) => {
             let segments = ctx.segments.clone()
@@ -134,10 +135,10 @@ pub fn check_tree(value: std.json.Value, ctx: Context, limits: Limits) fails { E
     }
 }
 
-priv fn fault_with(fault: TreeFault, seg: Segment) -> TreeFault {
-    let segments_rev = fault.segments_rev.clone()
-    segments_rev.push(seg.clone())
-    TreeFault { kind: fault.kind, segments_rev, expected: fault.expected.clone(), found: fault.found.clone() }
+priv fn fault_with(move fault: TreeFault, move seg: Segment) -> TreeFault {
+    let out = move fault
+    out.segments_rev.push(move seg)
+    out
 }
 
 priv fn check_node_fast(value: std.json.Value, limits: Limits, depth: u64) fails { TreeFault } {
@@ -150,9 +151,10 @@ priv fn check_node_fast(value: std.json.Value, limits: Limits, depth: u64) fails
         .List(items) => {
             check_depth_fast(limits, depth)?
             for i in 0..items.len() {
-                match try check_node_fast(items[i], limits, depth + 1) {
+                let result = try check_node_fast(items[i], limits, depth + 1)
+                match move result {
                     .Ok(_) => {},
-                    .Err(fault) => fail fault_with(fault, .Index(i)),
+                    .Err(fault) => fail fault_with(move fault, .Index(i)),
                 }
             }
         },
@@ -172,9 +174,10 @@ priv fn check_node_fast(value: std.json.Value, limits: Limits, depth: u64) fails
                             fail TreeFault { kind: .DuplicateKey, segments_rev: [.Field(key.clone())], expected: "one field", found: "duplicate" }
                         }
                     }
-                    match try check_node_fast(values[i], limits, depth + 1) {
+                    let result = try check_node_fast(values[i], limits, depth + 1)
+                    match move result {
                         .Ok(_) => {},
-                        .Err(fault) => fail fault_with(fault, .Field(key.clone())),
+                        .Err(fault) => fail fault_with(move fault, .Field(key.clone())),
                     }
                 }
             } else {
@@ -184,9 +187,10 @@ priv fn check_node_fast(value: std.json.Value, limits: Limits, depth: u64) fails
                     if !seen.insert(key.clone()) {
                         fail TreeFault { kind: .DuplicateKey, segments_rev: [.Field(key.clone())], expected: "one field", found: "duplicate" }
                     }
-                    match try check_node_fast(values[i], limits, depth + 1) {
+                    let result = try check_node_fast(values[i], limits, depth + 1)
+                    match move result {
                         .Ok(_) => {},
-                        .Err(fault) => fail fault_with(fault, .Field(key.clone())),
+                        .Err(fault) => fail fault_with(move fault, .Field(key.clone())),
                     }
                 }
             }
