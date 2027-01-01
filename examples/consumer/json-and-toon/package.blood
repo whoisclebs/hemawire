@@ -9,7 +9,7 @@ Package {
             name: "hemawire"
             source: .Git {
                 url: "https://github.com/whoisclebs/hemawire.git"
-                rev: "a8800a2ccfa6736b47ed3d3ccf07081bb09fc71828418b108ba7c6e13b926695"
+                rev: "42078f4c678e07b742a54c60c2604b3d5922103b5205b6e676e80f41384cb423"
                 path: "core"
             }
         },
@@ -17,7 +17,7 @@ Package {
             name: "hemawire_json"
             source: .Git {
                 url: "https://github.com/whoisclebs/hemawire.git"
-                rev: "a8800a2ccfa6736b47ed3d3ccf07081bb09fc71828418b108ba7c6e13b926695"
+                rev: "42078f4c678e07b742a54c60c2604b3d5922103b5205b6e676e80f41384cb423"
                 path: "json"
             }
         },
@@ -25,7 +25,7 @@ Package {
             name: "hemawire_toon"
             source: .Git {
                 url: "https://github.com/whoisclebs/hemawire.git"
-                rev: "a8800a2ccfa6736b47ed3d3ccf07081bb09fc71828418b108ba7c6e13b926695"
+                rev: "42078f4c678e07b742a54c60c2604b3d5922103b5205b6e676e80f41384cb423"
                 path: "toon"
             }
         },

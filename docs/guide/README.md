@@ -78,7 +78,9 @@ HemaWire does not convert it. Remove the quotes.
 [{"id":42,"customer":"João","total_cents":"3500"}]
 ```
 
-A syntax error from either reader can carry a position. An error from the model carries one in TOON and none in JSON.
+In JSON it is at line 1, column 44. A syntax error from either reader can carry a position, and an error from the
+model carries one in both formats. A value that is not in the document, such as a missing field, takes the position
+of its nearest ancestor.
 
 The error holds no field value and no copy of the document. Its path does contain member names, which come from the
 input for maps and unknown fields. `report()` cuts each name after
@@ -260,6 +262,27 @@ Tests: `repeated and unknown keys`, plus
 [`repeated keys, entries and columns follow the option in both modes`](../../toon/typed_tests.blood) for TOON,
 [`repeated keys survive a read and are refused by a write`](../../json/value_tests.blood) for the dynamic calls and
 [`an unknown field follows the option of each call`](../../json/typed_tests.blood) for manual models.
+
+## Indented JSON
+
+JSON is written compact. Set `indent` on the encode options for one member or element per line.
+
+```blood
+let text = hemawire_json.encode<Order>(order, .{ indent: 2 })?
+```
+
+```json
+{
+  "id": 9007199254740993,
+  "customer": "Ana, Silva",
+  "total_cents": 1990
+}
+```
+
+`encode_value` takes the same option. Numbers and strings are written as in compact output, and there is no final
+newline. `0`, the default, writes compact JSON, and values above 256 write 256 spaces.
+
+Test: `indented JSON keeps every digit`.
 
 ## When two documents are equal
 

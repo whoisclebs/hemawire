@@ -1,0 +1,151 @@
+namespace hemawire_json
+
+// Where a model error happened. `std.json.Value` keeps no positions, so the input is walked again,
+// only after a failure. The reader has already accepted the input: nothing here validates it.
+
+/// `error` with the line and byte column of its value in `input`. A value that is not there, such as a
+/// missing field, takes the position of its nearest ancestor. A repeated key is placed on the key that
+/// repeats it. A position that is already set is kept.
+///
+/// `duplicates` picks the member that the model saw. One pass over `input`, whatever the policy.
+fn locate(error: hemawire.Error, input: [u8], duplicates: hemawire.DuplicateKeys) -> hemawire.Error {
+    if error.context.position is .Some(_) { return error.clone() }
+    let search = Search {
+        segments: error.context.segments.clone(),
+        duplicates,
+        repeated: error.kind == .DuplicateKey,
+    }
+    let found = walk(input, skip_space(input, 0), search, 0)
+    let line: u64 = 1
+    let column: u64 = 1
+    for i in 0..found.target {
+        if input[i] == '\n' {
+            line += 1
+            column = 1
+        } else {
+            column += 1
+        }
+    }
+    let context = hemawire.Context { position: .Some(hemawire.Position { line, column }), ..error.context.clone() }
+    hemawire.Error { context, ..error.clone() }
+}
+
+priv struct Search {
+    segments: Vec<hemawire.Segment>
+    duplicates: hemawire.DuplicateKeys
+    repeated: bool     // the error is about the second member with the last name of the path
+}
+
+/// `target` is the offset of the deepest value of the path under one node, and `end` is the offset
+/// after that node.
+priv struct Walked {
+    target: u64
+    end: u64
+}
+
+/// Walk the value at `start`, which is `level` segments down the path. The depth of the recursion is
+/// that of the input, which the reader has bounded.
+priv fn walk(input: [u8], start: u64, search: Search, level: u64) -> Walked {
+    if level == search.segments.len() { return Walked { target: start, end: skip_value(input, start) } }
+    match search.segments[level] {
+        .Field(name) => walk_object(input, start, search, level, name),
+        .Index(index) => walk_list(input, start, search, level, index),
+    }
+}
+
+priv fn walk_list(input: [u8], start: u64, search: Search, level: u64, index: u64) -> Walked {
+    if input[start] != '[' { return Walked { target: start, end: skip_value(input, start) } }
+    let target = start
+    let at = skip_space(input, start + 1)
+    let item: u64 = 0
+    while input[at] != ']' {
+        if item == index {
+            let child = walk(input, at, search, level + 1)
+            target = child.target
+            at = child.end
+        } else {
+            at = skip_value(input, at)
+        }
+        item += 1
+        at = skip_space(input, at)
+        if input[at] == ',' { at = skip_space(input, at + 1) }
+    }
+    Walked { target, end: at + 1 }
+}
+
+priv fn walk_object(input: [u8], start: u64, search: Search, level: u64, name: str) -> Walked {
+    if input[start] != '{' { return Walked { target: start, end: skip_value(input, start) } }
+    let repeated = search.repeated && level + 1 == search.segments.len()
+    let target = start
+    let seen: u64 = 0
+    let at = skip_space(input, start + 1)
+    while input[at] != '}' {
+        let key = at
+        let key_end = skip_string(input, key)
+        // Past the colon.
+        at = skip_space(input, skip_space(input, key_end) + 1)
+        let matches = std.json.key_eq(input[(key + 1)..(key_end - 1)], name)
+        if matches { seen += 1 }
+        let chosen = matches && (if repeated {
+            seen <= 2
+        } else {
+            seen == 1 || search.duplicates == .KeepLast
+        })
+        if chosen {
+            let child = walk(input, at, search, level + 1)
+            // A repeated key is shown where it is written, not at its value.
+            target = if repeated && seen == 2 { key } else { child.target }
+            at = child.end
+        } else {
+            at = skip_value(input, at)
+        }
+        at = skip_space(input, at)
+        if input[at] == ',' { at = skip_space(input, at + 1) }
+    }
+    Walked { target, end: at + 1 }
+}
+
+priv fn skip_space(input: [u8], from: u64) -> u64 {
+    let at = from
+    while at < input.len() && (input[at] == ' ' || input[at] == '\t' || input[at] == '\r' || input[at] == '\n') {
+        at += 1
+    }
+    at
+}
+
+/// The offset after the string whose opening quote is at `from`.
+priv fn skip_string(input: [u8], from: u64) -> u64 {
+    let at = from + 1
+    while input[at] != '"' {
+        if input[at] == '\\' { at += 1 }
+        at += 1
+    }
+    at + 1
+}
+
+/// The offset after the value that starts at `from`.
+priv fn skip_value(input: [u8], from: u64) -> u64 {
+    if input[from] == '"' { return skip_string(input, from) }
+    let at = from
+    if input[from] != '{' && input[from] != '[' {
+        while at < input.len() && input[at] != ',' && input[at] != ']' && input[at] != '}'
+            && input[at] != ' ' && input[at] != '\t' && input[at] != '\r' && input[at] != '\n' {
+            at += 1
+        }
+        return at
+    }
+    let open: u64 = 0
+    while true {
+        if input[at] == '"' {
+            at = skip_string(input, at)
+            continue
+        }
+        if input[at] == '{' || input[at] == '[' { open += 1 }
+        if input[at] == '}' || input[at] == ']' {
+            open -= 1
+            if open == 0 { break }
+        }
+        at += 1
+    }
+    at + 1
+}

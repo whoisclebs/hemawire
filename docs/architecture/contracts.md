@@ -126,6 +126,7 @@ pub struct DecodeOptions {
     pub limits: hemawire.Limits = hemawire.Limits {}
 }
 pub struct EncodeOptions {
+    pub indent: u64 = 0
     pub non_finite: hemawire.NonFinite = .Reject
     pub limits: hemawire.Limits = hemawire.Limits {}
 }
@@ -138,9 +139,12 @@ pub fn decode<T: hemawire.Model>(input: str, options: DecodeOptions = DecodeOpti
 pub fn encode<T: hemawire.Model>(value: T, options: EncodeOptions = EncodeOptions {}) -> str from {} fails { hemawire.Error }
 ```
 
-- Exactly one document. Output is compact JSON.
+- Exactly one document. Output is compact JSON. A non-zero `indent` writes one member or element per line with that
+  many spaces per level, at most 256, with no final newline. Tokens are the same as in compact output.
 - `std.json.Bad` never escapes. It becomes `Syntax` (or `Limit` for size and depth) with `format: .Json` and the
-  position from `Bad.location` when there is one. Errors from the model have no position in 0.1.0.
+  position from `Bad.location` when there is one.
+- `decode` fills a model error that has no position with that of its path in the input, or else its nearest ancestor. A
+  refused repeated key is placed on the repeating key. The input is walked again, only after a failure.
 - Invalid UTF-8, a byte order mark and lone surrogates are rejected.
 - `decode_value*` keeps repeated keys, as JSON allows them. `encode_value` refuses them. The typed `decode` has to call
   `check_tree` (J2), so that a repeated key never reaches a model unnoticed. Under `duplicates: .KeepFirst` or
