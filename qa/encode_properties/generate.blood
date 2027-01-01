@@ -86,7 +86,7 @@ pub fn broken(mut t: std.Tape, pool: Vec<Sample>, row: Vec<Member>, change: Chan
             }
             .Renamed => { out.push(Member { key: Key { name: "other", spelled: "other" }, cell: copy_cell(row[i].cell) }) }
             .Nested => {
-                // A scalar becomes a group, and a group gets one more level under its anchor's place.
+                // A scalar becomes a group. A group that was not entered above becomes a scalar.
                 let inner: Vec<Member> = []
                 inner.push(Member { key: Key { name: "z", spelled: "z" }, cell: scalar(mut t, pool) })
                 let cell: Cell = if row[i].cell is .Group(_) { scalar(mut t, pool) } else { .Group(inner) }
