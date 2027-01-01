@@ -70,7 +70,7 @@ cp "$gate"/consumer/order*.blood "$work/installed/"
 } > "$work/installed/package.blood"
 (cd "$work/installed" && export BLOOD_PKG_ALLOW_LOCAL=1 && blood pkg lock && blood check --frozen && blood test --frozen)
 
-echo "== fixture runner against the real JSON reader"
+echo "== fixture runner against the real codecs"
 (cd qa/runner && blood build runner.main -o "$work/runner" --frozen)
 qa/corpus/fetch.sh
 mkdir -p build
@@ -89,8 +89,9 @@ assert.equal(json.complete, true, 'every JSON case must run')
 assert.equal(json.totals.failed, 0)
 assert.ok(json.totals.passed > 0)
 const toon = read('toon')
-assert.equal(toon.complete, false, 'TOON is pending until it has a codec: update this gate')
-assert.equal(toon.totals.passed + toon.totals.failed, 0, 'pending cases must not count as conformance')
+assert.equal(toon.complete, false, 'TOON decoding is pending until it has a reader: update this gate')
+assert.equal(toon.totals.failed, 0, 'a written case differs from the TOON suite')
+assert.ok(toon.totals.passed > 0)
 console.log(`JSON: ${JSON.stringify(json.totals)}`)
 console.log(`TOON: ${JSON.stringify(toon.totals)}`)
 JS
