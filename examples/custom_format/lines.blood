@@ -1,0 +1,138 @@
+/// A test format with one token per line. It exists to show that `hemawire.Model` needs neither JSON
+/// text nor TOON: an adapter only has to turn its own input into `std.json.Value` and back.
+///
+///     null | true | false
+///     number <token>
+///     string <text>        with `\\` for a backslash and `\n` for a line break
+///     list                 followed by the items and then `end`
+///     object               followed by `key <text>` and a value, any number of times, and then `end`
+///
+/// It is not a format to use. It reports errors as `format: .Value`, because `hemawire.Format` is a
+/// closed enum without a case for formats of other packages.
+namespace custom_format
+
+priv fn escape(text: str) -> str {
+    text.replace("\\", "\\\\").replace("\n", "\\n")
+}
+
+priv fn syntax(line: u64, expected: str, found: str) -> hemawire.Error {
+    let root = hemawire.Context {}
+    hemawire.Error { kind: .Syntax, context: root.at(line, 1), expected: expected.clone(), found: found.clone() }
+}
+
+priv fn unescape(text: str, line: u64) -> str fails { hemawire.Error } {
+    let pieces: Vec<str> = []
+    // Split on escaped backslashes first, so that the second half of `\\n` is not read as a break.
+    for piece in text.split("\\\\") {
+        let plain = piece.replace("\\n", "\n")
+        if piece.replace("\\n", "").contains("\\") {
+            fail syntax(line, "a known escape", "another escape")
+        }
+        pieces.push(plain)
+    }
+    std.text.join(pieces, "\\")
+}
+
+priv fn write(value: std.json.Value, mut out: Vec<str>) {
+    match value {
+        .Null => out.push("null"),
+        .Bool(b) => out.push(if b { "true" } else { "false" }),
+        .Number(raw) => out.push("number ${raw.text}"),
+        .Str(text) => {
+            let escaped = escape(text)
+            out.push("string $escaped")
+        },
+        .List(items) => {
+            out.push("list")
+            for i in 0..items.len() {
+                write(items[i], mut out)
+            }
+            out.push("end")
+        },
+        .Object { keys, values } => {
+            out.push("object")
+            for i in 0..keys.len() {
+                let escaped = escape(keys[i])
+                out.push("key $escaped")
+                write(values[i], mut out)
+            }
+            out.push("end")
+        },
+    }
+}
+
+/// Write a tree. It is checked first, as the library adapters do.
+pub fn encode_value(value: std.json.Value, limits: hemawire.Limits = hemawire.Limits {}) -> str from {} fails { hemawire.Error } {
+    hemawire.check_tree(value, .{}, limits)?
+    let out: Vec<str> = []
+    write(value, mut out)
+    std.text.join(out, "\n")
+}
+
+/// Read the value that starts at `lines[at]` and move `at` past it. `depth` counts the open containers,
+/// and is checked here so that deep input cannot exhaust the stack.
+priv fn read(lines: Vec<str>, mut at: u64, depth: u64, limits: hemawire.Limits) -> std.json.Value from {} fails { hemawire.Error } {
+    if at >= lines.len() {
+        fail syntax(at + 1, "a value", "the end of the input")
+    }
+    let line = lines[at].clone()
+    let number = at + 1
+    at += 1
+    if line == "null" { return .Null }
+    if line == "true" { return .Bool(true) }
+    if line == "false" { return .Bool(false) }
+    if line.starts_with("number ") {
+        // The token is kept as written. `check_tree` refuses one that is not a number.
+        return .Number(std.json.Number { text: line[7..line.len()].clone() })
+    }
+    if line.starts_with("string ") {
+        return .Str(unescape(line[7..line.len()].clone(), number)?)
+    }
+    if line != "list" && line != "object" {
+        fail syntax(number, "a value", "another line")
+    }
+    if depth >= limits.max_depth {
+        fail hemawire.Error { kind: .Limit, context: .{}, expected: "at most ${limits.max_depth} levels", found: "deeper input" }
+    }
+    let keys = std.buf.new<str>()
+    let values = std.buf.new<std.json.Value>()
+    while true {
+        if at >= lines.len() {
+            fail syntax(at + 1, "end", "the end of the input")
+        }
+        if lines[at] == "end" { break }
+        if line == "object" {
+            let key = lines[at].clone()
+            if !key.starts_with("key ") {
+                fail syntax(at + 1, "key or end", "another line")
+            }
+            keys.push(unescape(key[4..key.len()].clone(), at + 1)?)
+            at += 1
+        }
+        values.push(read(lines, mut at, depth + 1, limits)?)
+    }
+    at += 1
+    if line == "list" { return .List(values) }
+    .Object { keys, values }
+}
+
+/// Read exactly one value. Size, depth, members, number tokens and repeated keys are all checked.
+pub fn decode_value(input: str, limits: hemawire.Limits = hemawire.Limits {}) -> std.json.Value from {} fails { hemawire.Error } {
+    hemawire.check_input(input.len(), .{}, limits)?
+    let lines = input.split("\n")
+    let at: u64 = 0
+    let value = read(lines, mut at, 0, limits)?
+    if at != lines.len() {
+        fail syntax(at + 1, "the end of the input", "another line")
+    }
+    hemawire.check_tree(value, .{}, limits)?
+    value
+}
+
+pub fn decode<T: hemawire.Model>(input: str) -> T from {} fails { hemawire.Error } {
+    hemawire.from_value<T>(decode_value(input)?, .{})?
+}
+
+pub fn encode<T: hemawire.Model>(value: T) -> str from {} fails { hemawire.Error } {
+    encode_value(hemawire.to_value(value, .{})?)?
+}

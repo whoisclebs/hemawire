@@ -1,0 +1,37 @@
+/// Damaged documents. The only outcomes are a value or a `hemawire.Error`: a trap ends the test run.
+namespace read_properties
+
+priv fn survives(input: [u8], options: hemawire_toon.DecodeOptions) needs { std.test.Asserts } {
+    match try hemawire_toon.decode_value_bytes(input, options) {
+        .Ok(_) => {},
+        .Err(error) => {
+            assert !error.report().is_empty()
+            let lines = input.len() + 1
+            if error.context.position is .Some(at) {
+                assert at.line >= 1 && at.line <= lines
+                assert at.column >= 1 && at.column <= lines
+            }
+        },
+    }
+}
+
+test "damaged documents end in a value or an error" (seed: u64) {
+    let r = Rng { state: seed }
+    for _ in 0..2000 {
+        let text = sample(mut r)
+        let input = damage(mut r, text)
+        let bytes: [u8] = input.view_of()
+        survives(bytes, .{})
+        survives(bytes, .{ strict: false })
+        survives(bytes, .{ limits: .{ max_bytes: 64, max_depth: 3, max_members: 2 } })
+    }
+}
+
+test "the undamaged samples are read" (seed: u64) {
+    let r = Rng { state: seed }
+    for _ in 0..40 {
+        let text = sample(mut r)
+        let bytes: [u8] = text
+        assert (try hemawire_toon.decode_value_bytes(bytes)) is .Ok(_)
+    }
+}

@@ -1,0 +1,55 @@
+namespace custom_type
+
+/// An account identifier with a rule of its own: the text `AC-<number>-<check>`, where `check` is the
+/// number modulo 97 in two digits. The number is any `u64`, and the text form has no leading zeros, so
+/// each account has exactly one spelling.
+@derive(Copy, Eq, Show)
+pub struct AccountId {
+    pub number: u64
+}
+
+pub fn AccountId.text(id: AccountId) -> str {
+    let check = id.number % 97
+    let pad = if check < 10 { "0" } else { "" }
+    "AC-${id.number}-$pad$check"
+}
+
+priv fn refuse(kind: hemawire.ErrorKind, ctx: hemawire.Context, expected: str, found: str) -> hemawire.Error {
+    // `found` names what is wrong and never repeats the value.
+    hemawire.Error { kind, context: ctx.clone(), expected: expected.clone(), found: found.clone() }
+}
+
+/// The manual contract: one function for each direction over the shared tree. It names no format, so
+/// every adapter can use it.
+impl hemawire.Model for AccountId {
+    fn to_value(id: AccountId, _ctx: hemawire.Context) -> std.json.Value fails { hemawire.Error } {
+        .Str(id.text())
+    }
+
+    fn from_value(value: std.json.Value, ctx: hemawire.Context) -> AccountId fails { hemawire.Error } {
+        let .Str(text) = value else {
+            fail refuse(.Type, ctx, "account id text", "another type")
+        }
+        let parts = text.split("-")
+        if parts.len() != 3 || parts[0] != "AC" {
+            fail refuse(.Syntax, ctx, "AC-<number>-<check>", "another shape")
+        }
+        let parsed: Option<u64> = try std.num.parse_u64(parts[1])
+        let .Some(number) = parsed else {
+            fail refuse(.Range, ctx, "a u64 account number", "text that is not one")
+        }
+        let id = AccountId { number }
+        // Comparing with the one spelling refuses a wrong check, a leading zero and a sign.
+        if id.text() != text {
+            fail refuse(.Syntax, ctx, "the canonical spelling with its check digits", "another spelling")
+        }
+        id
+    }
+}
+
+/// A derived model can hold the manual one like any other field.
+@derive(hemawire.Model)
+pub struct Account {
+    pub id: AccountId
+    pub owner: str
+}
