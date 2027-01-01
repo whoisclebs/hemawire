@@ -1,0 +1,258 @@
+{
+  "data": "2027-01-01",
+  "repositorios": {
+    "anomalyco/blood": "c28f09053cb2fdabfd3bd6ee6aa8222ad3614309",
+    "toon-format/spec": "d09c3d33e37389345a74bd96981eb96dd9be6c5e",
+    "toon-format/toon": "92d7fc6d8af920afc99d1b6533cfc976c472fe7d",
+    "nst/JSONTestSuite": "1ef36fa01286573e846ac449e8683f8833c5b26a",
+    "m-srk/sera": "d119c978bf722bf4be2978e61433478303295a83",
+    "davidbasilefilho/toon-blood": "eb945b8690ad6e22d0ce70709af8184fc415ddce"
+  },
+  "tags": {
+    "anomalyco/blood": "v0.0.30",
+    "toon-format/spec": "v4.4.0",
+    "toon-format/toon": "v4.4.0",
+    "davidbasilefilho/toon-blood": "v0.1.0"
+  },
+  "nota": "Inventários consultados. Não representam testes executados. Apenas Blood e os dois corpus de referência são a base da proposta. As demais fontes são comparativas.",
+  "toon": {
+    "spec": "4.4",
+    "status": "Working Draft",
+    "total": 564,
+    "encode": 160,
+    "decode": 404,
+    "shouldError": 158,
+    "files": {
+      "tests/fixtures/decode/arrays-nested.json": {
+        "count": 26,
+        "shouldError": 1,
+        "minSpec": [
+          "4.1",
+          "4.2"
+        ],
+        "options": [
+          "strict"
+        ]
+      },
+      "tests/fixtures/decode/arrays-primitive.json": {
+        "count": 17,
+        "shouldError": 0,
+        "minSpec": [
+          "4.1",
+          "4.2"
+        ],
+        "options": [
+          "strict"
+        ]
+      },
+      "tests/fixtures/decode/arrays-tabular.json": {
+        "count": 24,
+        "shouldError": 2,
+        "minSpec": [
+          "4.1",
+          "4.4",
+          "4.2"
+        ],
+        "options": [
+          "strict"
+        ]
+      },
+      "tests/fixtures/decode/blank-lines.json": {
+        "count": 24,
+        "shouldError": 11,
+        "minSpec": [
+          "4.4",
+          "4.2"
+        ],
+        "options": [
+          "strict"
+        ]
+      },
+      "tests/fixtures/decode/comments.json": {
+        "count": 15,
+        "shouldError": 2,
+        "minSpec": [
+          "4.4"
+        ],
+        "options": [
+          "strict"
+        ]
+      },
+      "tests/fixtures/decode/delimiters.json": {
+        "count": 25,
+        "shouldError": 0,
+        "minSpec": [
+          "4.2",
+          "4.4"
+        ],
+        "options": []
+      },
+      "tests/fixtures/decode/indentation-errors.json": {
+        "count": 35,
+        "shouldError": 28,
+        "minSpec": [
+          "4.4",
+          "4.2"
+        ],
+        "options": [
+          "indentSize",
+          "strict"
+        ]
+      },
+      "tests/fixtures/decode/numbers.json": {
+        "count": 15,
+        "shouldError": 0,
+        "minSpec": [],
+        "options": []
+      },
+      "tests/fixtures/decode/objects-keyed.json": {
+        "count": 18,
+        "shouldError": 2,
+        "minSpec": [
+          "4.1",
+          "4.4"
+        ],
+        "options": [
+          "strict"
+        ]
+      },
+      "tests/fixtures/decode/objects.json": {
+        "count": 50,
+        "shouldError": 0,
+        "minSpec": [
+          "4.1",
+          "4.4",
+          "4.2"
+        ],
+        "options": [
+          "strict"
+        ]
+      },
+      "tests/fixtures/decode/primitives.json": {
+        "count": 21,
+        "shouldError": 0,
+        "minSpec": [
+          "4.2"
+        ],
+        "options": []
+      },
+      "tests/fixtures/decode/root-form.json": {
+        "count": 13,
+        "shouldError": 8,
+        "minSpec": [
+          "4.4",
+          "4.2"
+        ],
+        "options": [
+          "strict"
+        ]
+      },
+      "tests/fixtures/decode/validation-errors.json": {
+        "count": 103,
+        "shouldError": 103,
+        "minSpec": [
+          "4.3",
+          "4.4",
+          "4.1",
+          "4.2"
+        ],
+        "options": [
+          "strict"
+        ]
+      },
+      "tests/fixtures/decode/whitespace.json": {
+        "count": 18,
+        "shouldError": 1,
+        "minSpec": [
+          "4.1",
+          "4.4"
+        ],
+        "options": []
+      },
+      "tests/fixtures/encode/arrays-nested.json": {
+        "count": 14,
+        "shouldError": 0,
+        "minSpec": [],
+        "options": []
+      },
+      "tests/fixtures/encode/arrays-objects.json": {
+        "count": 12,
+        "shouldError": 0,
+        "minSpec": [
+          "4.1"
+        ],
+        "options": []
+      },
+      "tests/fixtures/encode/arrays-primitive.json": {
+        "count": 11,
+        "shouldError": 0,
+        "minSpec": [],
+        "options": []
+      },
+      "tests/fixtures/encode/arrays-tabular.json": {
+        "count": 16,
+        "shouldError": 0,
+        "minSpec": [],
+        "options": [
+          "delimiter"
+        ]
+      },
+      "tests/fixtures/encode/delimiters.json": {
+        "count": 18,
+        "shouldError": 0,
+        "minSpec": [
+          "4.2"
+        ],
+        "options": [
+          "delimiter"
+        ]
+      },
+      "tests/fixtures/encode/objects-keyed.json": {
+        "count": 14,
+        "shouldError": 0,
+        "minSpec": [
+          "4.2"
+        ],
+        "options": [
+          "delimiter"
+        ]
+      },
+      "tests/fixtures/encode/objects.json": {
+        "count": 31,
+        "shouldError": 0,
+        "minSpec": [
+          "4.2"
+        ],
+        "options": []
+      },
+      "tests/fixtures/encode/primitives.json": {
+        "count": 40,
+        "shouldError": 0,
+        "minSpec": [
+          "4.2",
+          "4.1",
+          "4.4"
+        ],
+        "options": []
+      },
+      "tests/fixtures/encode/whitespace.json": {
+        "count": 4,
+        "shouldError": 0,
+        "minSpec": [
+          "4.2"
+        ],
+        "options": [
+          "indentSize"
+        ]
+      }
+    }
+  },
+  "json": {
+    "rfc": 8259,
+    "corpus": "test_parsing",
+    "total": 318,
+    "y": 95,
+    "n": 188,
+    "i": 35
+  }
+}
