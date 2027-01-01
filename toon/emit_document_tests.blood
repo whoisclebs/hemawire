@@ -62,6 +62,11 @@ test "flat objects keep their member order and exact integers" {
     assert doc_written(value) == "z: 18446744073709551615\na: -9223372036854775808\nnote: null"
 }
 
+test "decimals in a document are written in canonical form" {
+    let value = doc_row(["a", "b"], [doc_number("1.500"), doc_number("-0.0")])
+    assert doc_written(value) == "a: 1.5\nb: 0"
+}
+
 test "the delimiter and the indent apply to a table" {
     let value = doc_row(["o"], [doc_list([doc_row(["a", "b"], [doc_number("1"), doc_text("x,y")])])])
     let result = try encode_value(value, EncodeOptions { indent: 4, delimiter: .Pipe })
@@ -72,8 +77,8 @@ test "the delimiter and the indent apply to a table" {
 test "a failure names the exact field" {
     let repeated = doc_list([doc_row(["id", "id"], [doc_number("1"), doc_number("2")])])
     doc_refused(repeated, EncodeOptions {}, .DuplicateKey, "$$[0].id")
-    let decimal = doc_list([doc_row(["id"], [doc_number("1")]), doc_row(["id"], [doc_number("1.5")])])
-    doc_refused(decimal, EncodeOptions {}, .Type, "$$[1].id")
+    let huge = doc_list([doc_row(["id"], [doc_number("1")]), doc_row(["id"], [doc_number("1e1000000001")])])
+    doc_refused(huge, EncodeOptions {}, .Range, "$$[1].id")
     doc_refused(doc_row(["id"], [doc_number("1 ")]), EncodeOptions {}, .Syntax, "$$.id")
 }
 
