@@ -187,9 +187,10 @@ test "equivalence is by value, not by spelling" {
     assert hemawire_json.encode<Order>(hemawire_json.decode<Order>(shuffled)?)? == ordered
 }
 
-test "a TOON list can be written but not yet read" {
+test "a TOON list reads back" {
     let written = r#"tags[2]: a,b"#
     let model = hemawire_json.decode<Tagged>(r#"{"tags":["a","b"]}"#)?
     assert hemawire_toon.encode<Tagged>(model)? == written
-    assert toon_error<Tagged>(written).0 == .Syntax
+    let back = hemawire_toon.decode<Tagged>(written)?
+    assert back.tags.len() == 2 && back.tags[0] == "a" && back.tags[1] == "b"
 }

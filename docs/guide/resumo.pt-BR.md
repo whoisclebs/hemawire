@@ -31,7 +31,6 @@ Troque `abc` pelo valor em centavos.
   42,João,3500
 ```
 
-## O que ainda não funciona
+## O que está testado
 
-O leitor TOON ainda não lê listas, tabelas com chave nem grupos de campos, embora o escritor já produza listas. Veja
-[o que foi testado e o que está planejado](../compatibility/README.md).
+Veja [o que foi testado e o que está planejado](../compatibility/README.md).
