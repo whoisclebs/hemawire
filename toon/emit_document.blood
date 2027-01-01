@@ -2,10 +2,14 @@
 namespace hemawire_toon
 
 /// The TOON 4.4 text of a tree, with no trailing newline. The tree is checked first, so a repeated
-/// key or a limit fails before anything is written.
+/// key or a limit fails before anything is written. An indent of 0 is refused, as it is when reading.
 pub fn encode_value(value: std.json.Value, options: EncodeOptions = EncodeOptions {}) -> str from {}
     fails { hemawire.Error } {
     let ctx = hemawire.Context { format: .Toon }
+    // Without indentation, nesting is lost and the text reads back as a different tree.
+    if options.indent == 0 {
+        fail hemawire.Error { kind: .Syntax, context: ctx, expected: "indent of at least 1", found: "0" }
+    }
     hemawire.check_tree(value, ctx, options.limits)?
     toon.encode(to_toon(value, ctx)?, writer_options(options))
 }

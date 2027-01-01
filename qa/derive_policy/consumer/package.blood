@@ -1,0 +1,5 @@
+Package {
+    name: "policy_consumer"
+    caps: []
+    deps: [Dep { name: "hemawire" }]
+}

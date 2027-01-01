@@ -1,0 +1,63 @@
+namespace hemawire
+
+// Helpers for the field attributes of derived models: aliases, defaults and omission.
+
+/// Find the one member called by any of `names`, and the name it used. The first name is the
+/// canonical one: two assignments, under the same or different names, are reported on it.
+priv fn member_of(value: std.json.Value, names: Vec<str>, ctx: Context) -> Option<(str, std.json.Value)> from {} fails { Error } {
+    let .Object { keys, values } = value else {
+        fail Error { kind: .Type, context: ctx.clone(), expected: "object", found: type_name(value) }
+    }
+    if keys.len() != values.len() {
+        fail Error { kind: .Syntax, context: ctx.clone(), expected: "paired keys and values", found: "malformed object" }
+    }
+    let found: Option<u64> = .None
+    for i in 0..keys.len() {
+        if names.contains(keys[i]) {
+            if found is .Some(_) {
+                fail Error { kind: .DuplicateKey, context: ctx.field(names[0]), expected: "one field", found: "duplicate" }
+            }
+            found = .Some(i)
+        }
+    }
+    let .Some(i) = found else { return .None }
+    .Some((keys[i].clone(), values[i].clone()))
+}
+
+/// `required` for a field that also answers to `alias`. An error inside the value is reported
+/// under the name the input used, and a missing field under `name`.
+pub fn required_aliased<T: Model>(value: std.json.Value, name: str, alias: str, ctx: Context) -> T from {} fails { Error } {
+    let found = member_of(value, [name.clone(), alias.clone()], ctx)?
+    let .Some((used, node)) = found else {
+        fail Error { kind: .Missing, context: ctx.field(name), expected: "required field", found: "absent" }
+    }
+    from_value<T>(node, ctx.field(used))?
+}
+
+/// `optional` for a field that also answers to `alias`.
+pub fn optional_aliased<T: Model>(value: std.json.Value, name: str, alias: str, ctx: Context) -> Option<T> from {} fails { Error } {
+    let found = member_of(value, [name.clone(), alias.clone()], ctx)?
+    let .Some((used, node)) = found else { return .None }
+    if node is .Null { return .None }
+    .Some(from_value<T>(node, ctx.field(used))?)
+}
+
+/// Decode a field that has a default. `None` means the key is missing. A `null` is decoded by
+/// `T`, so it never turns into the default.
+pub fn present<T: Model>(value: std.json.Value, names: Vec<str>, ctx: Context) -> Option<T> from {} fails { Error } {
+    let found = member_of(value, names, ctx)?
+    let .Some((used, node)) = found else { return .None }
+    .Some(from_value<T>(node, ctx.field(used))?)
+}
+
+/// `object`, leaving out each member whose `omitted` flag is set.
+pub fn object_omitting(keys: Vec<str>, values: Vec<std.json.Value>, omitted: Vec<bool>) -> std.json.Value {
+    let kept_keys: Vec<str> = []
+    let kept_values: Vec<std.json.Value> = []
+    for i in 0..keys.len() {
+        if omitted[i] { continue }
+        kept_keys.push(keys[i].clone())
+        kept_values.push(values[i].clone())
+    }
+    object(kept_keys, kept_values)
+}

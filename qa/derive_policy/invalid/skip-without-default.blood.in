@@ -1,0 +1,2 @@
+    @hemawire.Model(skip: true)
+    pub secret: Option<str>

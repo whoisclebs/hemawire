@@ -1,8 +1,10 @@
 /// Lists and the tabular form (TOON 4.4 section 9).
 namespace hemawire_toon
 
-/// The writer reads every record before it picks the tabular form: all of them must be objects with
-/// the same set of keys. The header follows the first record, and each row follows the header.
+/// The writer reads every record before it picks a table: all of them must be non-empty objects with the same
+/// set of keys, and each column must hold primitives only or objects that agree in the same way, at every depth.
+/// The header follows the first record, and each row follows the header. A list that is itself a list item has
+/// no key, so it is never a table there (section 9.4). `emit_form_tests.blood` holds the cases.
 fn to_array(move items: Vec<toon.Value>) -> toon.Value {
     .Array(items)
 }
