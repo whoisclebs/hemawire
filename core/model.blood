@@ -2,12 +2,12 @@ namespace hemawire
 
 /// A pure mapping through the ordered, number-preserving standard DOM.
 ///
-/// `@derive(hemawire.Model)` writes both functions for a struct with named fields. Other shapes
-/// implement them by hand.
+/// `@derive(hemawire.Model)` writes both functions for a struct with named fields and for an enum
+/// without data. Other shapes implement them by hand.
 @deriver(hemawire.derive, attrs: hemawire.Attrs,
     uses: [hemawire.required, hemawire.optional, hemawire.required_aliased, hemawire.optional_aliased,
         hemawire.present, hemawire.deny_unknown, hemawire.object, hemawire.object_omitting,
-        hemawire.Context.field, std.Option])
+        hemawire.Context.field, std.Option, hemawire.variant_text, hemawire.variant_index])
 pub trait Model {
     fn to_value(x: Self, ctx: Context) -> std.json.Value from {} fails { Error }
     fn from_value(value: std.json.Value, ctx: Context) -> Self from {} fails { Error }

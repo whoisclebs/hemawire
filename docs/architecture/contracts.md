@@ -18,11 +18,11 @@ All three declare `caps: []`. Adapters never import each other. No global mutabl
 ## Core: `hemawire`
 
 ```blood
-// Derivable for structs with named fields.
+// Derivable for structs with named fields and for enums without data.
 @deriver(hemawire.derive, attrs: hemawire.Attrs,
     uses: [hemawire.required, hemawire.optional, hemawire.required_aliased, hemawire.optional_aliased,
         hemawire.present, hemawire.deny_unknown, hemawire.object, hemawire.object_omitting,
-        hemawire.Context.field, std.Option])
+        hemawire.Context.field, std.Option, hemawire.variant_text, hemawire.variant_index])
 pub trait Model {
     fn to_value(x: Self, ctx: Context) -> std.json.Value from {} fails { Error }
     fn from_value(value: std.json.Value, ctx: Context) -> Self from {} fails { Error }
@@ -59,6 +59,10 @@ pub fn required_aliased<T: Model>(value: std.json.Value, name: str, alias: str, 
 pub fn optional_aliased<T: Model>(value: std.json.Value, name: str, alias: str, ctx: Context) -> Option<T> from {} fails { Error }
 pub fn present<T: Model>(value: std.json.Value, names: Vec<str>, ctx: Context) -> Option<T> from {} fails { Error }   // None only when missing
 pub fn object_omitting(keys: Vec<str>, values: Vec<std.json.Value>, omitted: Vec<bool>) -> std.json.Value
+
+// Helpers for enums without data
+pub fn variant_text(name: str) -> std.json.Value
+pub fn variant_index(value: std.json.Value, names: Vec<str>, ctx: Context) -> u64 from {} fails { Error }   // Type
 
 // Diagnostics
 pub fn Context.path(ctx: Context) -> str                // whole path, used as the key of a position table
@@ -99,7 +103,7 @@ Invariants:
 
 The field matrix in [values.md](../decisions/values.md#field-mapping) is accepted. `Option<Option<T>>` is refused.
 The deriver accepts `rename`, `alias`, `omit_none`, `skip` and declared field defaults
-([attributes](../attributes.md)). D4 adds unit enums.
+([attributes](../attributes.md)). Enums without data are read and written as their variant name.
 
 ## JSON: `hemawire_json`
 

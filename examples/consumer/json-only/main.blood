@@ -1,0 +1,15 @@
+namespace shop
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, hemawire.Error } {
+    let json = r#"[{"id":9007199254740993,"customer":"Ana, Silva","total_cents":1990}]"#
+    let orders = hemawire_json.decode<Vec<Order>>(json)?
+    let written = hemawire_json.encode<Vec<Order>>(orders)?
+    std.sys.Stdio.write_out("$written\n")?
+
+    let wrong = r#"[{"id":42,"customer":"João","total_cents":"abc"}]"#
+    let read: std.Result<Vec<Order>, hemawire.Error> = try hemawire_json.decode<Vec<Order>>(wrong)
+    match read {
+        .Ok(_) => std.sys.Stdio.write_out("accepted\n")?,
+        .Err(error) => std.sys.Stdio.write_out("${error.report()}\n")?,
+    }
+}

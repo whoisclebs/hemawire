@@ -1,0 +1,4 @@
+@derive(hemawire.Model)
+pub struct Invalid {
+    pub stock: std.Map<u64, u64>,
+}

@@ -1,0 +1,6 @@
+pub enum Plain { One }
+
+@derive(hemawire.Model)
+pub struct Invalid {
+    pub state: Plain,
+}
