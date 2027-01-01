@@ -56,7 +56,7 @@ priv fn read_item(mut reader: Reader, item: Line, list: Option<str>, index: u64,
     if from == bytes.len() {
         let _ = record(mut reader, list, "[$index]", item.number, item.column)
         check_nesting(reader, nesting, item.number, item.column)?
-        return object_node([], [])
+        return empty_object()
     }
 
     // What follows the marker, as a line of its own. A key there stands one level deeper than the marker, and a
@@ -88,5 +88,5 @@ priv fn read_item(mut reader: Reader, item: Line, list: Option<str>, index: u64,
     let members = new_members()
     read_field(mut reader, mut members, first, path, nesting)?
     read_members(mut reader, mut members, first.depth, path, nesting)?
-    object_node(members.keys, members.values)
+    object_node(move members)
 }
