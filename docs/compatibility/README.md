@@ -30,7 +30,8 @@ conformance to JSON or TOON as a whole. The [guide](../guide/README.md) explains
 ## Conformance suites
 
 The TOON counts are the ones recorded in [gate 02](../gates/02.md), and the JSON counts come from the
-[JSONTestSuite report](../../qa/json/report.md). A pending case has not been run successfully.
+[JSONTestSuite report](../../qa/json/report.md). A pending case has not been run successfully. The
+[TOON 4.4 checklist](../../qa/checklists/toon-4.4-conformance.md) maps each rule of the specification to its tests.
 
 | Suite | Result | Still to do |
 | --- | --- | --- |
