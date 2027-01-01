@@ -15,7 +15,7 @@ Nothing here is implemented by this change. Each item names what was checked and
 | 3 | Derive | `@deriver` on the trait in `core`. Manual impls stay public |
 | 4 | Errors | One `hemawire.Error` for every failure of a public function. Add `ErrorKind.Unknown` and `ErrorKind.Limit` |
 | 5 | Unknown fields | **Rejected by default.** `UnknownFields.Ignore` is an option of each decode call, carried by `Context` |
-| 6 | Positions | The TOON reader keeps a table from path to position. The adapter fills it into the error after the model fails |
+| 6 | Positions | The adapter fills the position into the error after the model fails. The TOON reader keeps a table from path to position, and JSON walks the input again |
 | 7 | JSON | `std.json` reader and writer. Check the tree before writing |
 | 8 | Lone surrogates | Rejected by the JSON adapter |
 | 9 | TOON reader | Our own |

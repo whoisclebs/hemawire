@@ -8,12 +8,25 @@ namespace hemawire_json
 /// inside members the model never reads. With `options.duplicates` set to `.KeepFirst` or `.KeepLast`,
 /// the model instead sees one member per key, in the place of the first one. `options.unknown` reaches
 /// the model through its context: derived models, and manual ones that call `hemawire.deny_unknown`, refuse undeclared members
-/// unless it is `.Ignore`. Errors from the model carry the path of the field and no position.
+/// unless it is `.Ignore`. An error from the model carries the path of the field and the position of its value in
+/// `input`. A value that is not there, such as a missing field, takes the position of its nearest ancestor. The
+/// input is walked a second time to find it, only after a failure.
 pub fn decode<T: hemawire.Model>(input: str, options: DecodeOptions = DecodeOptions {}) -> T from {} fails { hemawire.Error } {
     let value = hemawire.resolve_duplicates(decode_value(input, options)?, options.duplicates)
     let ctx = hemawire.Context { format: .Json, unknown: options.unknown, duplicates: options.duplicates }
+    let read: std.Result<T, hemawire.Error> = try model<T>(value, ctx, options.limits)
+    match read {
+        .Ok(result) => result,
+        .Err(error) => {
+            let bytes: [u8] = input
+            fail locate(error, bytes, options.duplicates)
+        },
+    }
+}
+
+priv fn model<T: hemawire.Model>(value: std.json.Value, ctx: hemawire.Context, limits: hemawire.Limits) -> T from {} fails { hemawire.Error } {
     // `decode_value` keeps repeated keys, and a model may look a key up without seeing the second one.
-    hemawire.check_tree(value, ctx, options.limits)?
+    hemawire.check_tree(value, ctx, limits)?
     hemawire.from_value<T>(value, ctx)?
 }
 
