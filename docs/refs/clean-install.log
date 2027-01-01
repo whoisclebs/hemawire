@@ -1,0 +1,72 @@
+commit eca35d9165df3b77fa7c783f3b860e76078e06d0716f362f28e510f55f5047a8
+Linux x86_64
+Ubuntu clang version 18.1.3 (1ubuntu1)
+Ubuntu LLD 18.1.3
+v22.24.0
+$ ci/install-blood.sh
+blood-0.0.30-linux-x86_64.tar.gz: OK
+blood 0.0.30 (#b47e811c, store vintage #0a10e4f8)
+$ ci/toolchain/verify.sh
+blood 0.0.30 (#b47e811c, store vintage #0a10e4f8)
+hemawire (core)
+hemawire_json (json): hemawire
+hemawire_toon (toon): hemawire
+orders (examples): hemawire
+== core
+ok: check
+query-v2 test scope=reaching
+hemawire.all unsigned bit patterns round trip (depth 0, Direct) vm
+  pass cases=8
+ok listed=0 picked=8 executed=8 passed=8 failed=0 skipped=0 refused=0
+== json
+ok: check
+ok listed=0 picked=3 executed=3 passed=3 failed=0 skipped=0 refused=0
+== toon
+ok: check
+ok listed=0 picked=2 executed=2 passed=2 failed=0 skipped=0 refused=0
+== examples
+ok: check
+ok listed=0 picked=3 executed=3 passed=3 failed=0 skipped=0 refused=0
+isolation ok: examples cannot reach hemawire_json
+isolation ok: examples cannot reach hemawire_toon
+$ ci/check.sh
+ok: check
+ok: 0 lint findings
+query-v2 test scope=workspace
+hemawire.all unsigned bit patterns round trip (depth 0, Direct) vm
+  pass cases=8
+ok listed=0 picked=16 executed=16 passed=16 failed=0 skipped=0 refused=0
+query-v2 test scope=workspace
+hemawire.all unsigned bit patterns round trip (depth 0, Direct) native
+  pass cases=8
+ok listed=0 picked=16 executed=16 passed=16 failed=0 skipped=0 refused=0
+query-v2 test scope=declarations
+hemawire.all unsigned bit patterns round trip (depth 0, Direct) vm
+  pass cases=100
+skipped hemawire.a malformed object cannot cause an out of bounds lookup: not a seeded test
+skipped hemawire.children retain format but never report a parent's coordinates: not a seeded test
+skipped hemawire.keys, indexes and quoted names are unambiguous: not a seeded test
+skipped hemawire.out of range integers are distinct from broken tokens: not a seeded test
+skipped hemawire.required distinguishes missing fields, explicit null and wrong container: not a seeded test
+skipped hemawire.unsigned boundaries survive a round trip: not a seeded test
+skipped hemawire.wrong types never become identifiers: not a seeded test
+skipped hemawire_json.ordered duplicate members reach the model intact: not a seeded test
+skipped hemawire_json.syntax errors expose the location of trailing data: not a seeded test
+skipped hemawire_json.the standard DOM retains numeric tokens without coercion: not a seeded test
+skipped hemawire_toon.a typed cell retains its path and source position: not a seeded test
+skipped hemawire_toon.integer cells keep their original digits: not a seeded test
+skipped orders.manual model writes only the selected field: not a seeded test
+skipped orders.read the same file contract in memory: not a seeded test
+skipped orders.the ID projection reports its field on overflow: not a seeded test
+ok listed=0 picked=1 executed=1 passed=1 failed=0 skipped=15 refused=0
+First order ID: 9007199254740993
+name                  median ns/iter  p95 ns/iter  peak RSS
+-----------------------------------------------------------
+orders.bench_read_id           47.07        48.08   1.9 MiB
+bench: 1 benchmark (-O3)
+ok: built orders.smoke.main -> build/smoke.wasm
+Wasm order ID round trip passed without host imports
+$ ci/consumer.sh
+pkg: 1 verified dependencies
+ok: check
+ok listed=0 picked=2 executed=2 passed=2 failed=0 skipped=0 refused=0
