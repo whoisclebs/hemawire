@@ -1,0 +1,177 @@
+/// Dynamic values drawn from a tape. The same draws always build the same tree, and a smaller draw
+/// builds a smaller tree, so the runner can shrink a failing input.
+namespace properties
+
+/// Fragments that stress quoting, delimiters, headers and scalar look-alikes.
+fn atoms() -> Vec<str> {
+    [
+        "a", "b", "Z", "_", ".", " ", "0", "1", "007", "-", "- ", "+1", "1.5", "1e6", "-0",
+        "true", "false", "null", ":", ": ", ",", "|", "\t", "\n", "\r", "\"", "\\", "\\n",
+        "[", "]", "{", "}", "[2]:", "{a,b}", "#", "é", "漢", "😀", "\u{1}", "\u{7f}", "\u{2028}", "\u{feff}",
+    ]
+}
+
+pub fn text(mut t: std.Tape) -> str {
+    let pool = atoms()
+    let n = t.pick(5)
+    let out = ""
+    for _ in 0..n {
+        let i = t.pick(pool.len())
+        out = "$out${pool[i]}"
+    }
+    out
+}
+
+fn digits(mut t: std.Tape, max: u64) -> str {
+    let n = 1 + t.pick(max)
+    let out = ""
+    for _ in 0..n {
+        let d = t.pick(10)
+        out = "$out$d"
+    }
+    out
+}
+
+/// A valid JSON number token, not necessarily canonical.
+pub fn number_token(mut t: std.Tape) -> str {
+    let sign = if t.pick(3) == 2 { "-" } else { "" }
+    let lead = 1 + t.pick(9)
+    match t.pick(8) {
+        0 => "$sign${t.pick(10)}",
+        1 => "$sign$lead${digits(mut t, 6)}",
+        // Around and beyond the 64-bit and 2^53 limits.
+        2 => {
+            let edges = ["9007199254740993", "9223372036854775807", "9223372036854775808", "18446744073709551615",
+                "18446744073709551616"]
+            let i = t.pick(edges.len())
+            "$sign${edges[i]}"
+        }
+        3 => "$sign$lead${digits(mut t, 40)}",
+        4 => "$sign${t.pick(10)}.${digits(mut t, 25)}",
+        5 => "$sign$lead${digits(mut t, 3)}.${digits(mut t, 4)}00",
+        6 => {
+            let mark = if t.bool() { "e" } else { "E" }
+            let exp_sign = ["", "+", "-"]
+            let i = t.pick(3)
+            "$sign$lead.${digits(mut t, 5)}$mark${exp_sign[i]}${t.pick(40)}"
+        }
+        _ => {
+            let zeros = ["0", "-0", "0.0", "-0.000", "0e5", "-0E-3"]
+            let i = t.pick(zeros.len())
+            zeros[i].clone()
+        }
+    }
+}
+
+pub fn scalar(mut t: std.Tape) -> std.json.Value {
+    match t.pick(4) {
+        0 => .Null,
+        1 => .Bool(t.bool()),
+        2 => .Number(std.json.Number { text: number_token(mut t) }),
+        _ => .Str(text(mut t)),
+    }
+}
+
+fn unique_keys(mut t: std.Tape, max: u64) -> Vec<str> {
+    let n = t.pick(max + 1)
+    let seen = std.Set.new<str>()
+    let out = Vec.new<str>()
+    for _ in 0..n {
+        let key = text(mut t)
+        if seen.insert(key.clone()) {
+            out.push(key)
+        }
+    }
+    out
+}
+
+fn list(items: Vec<std.json.Value>) -> std.json.Value {
+    let out = std.buf.new<std.json.Value>()
+    for i in 0..items.len() {
+        out.push(items[i].clone())
+    }
+    .List(out)
+}
+
+/// One object per row, all with the same keys and scalar cells: the shape of a TOON table.
+fn rows(mut t: std.Tape, count: u64) -> Vec<std.json.Value> {
+    let keys = unique_keys(mut t, 3)
+    let out = Vec.new<std.json.Value>()
+    for _ in 0..count {
+        let cells = Vec.new<std.json.Value>()
+        for _ in 0..keys.len() {
+            cells.push(scalar(mut t))
+        }
+        out.push(hemawire.object(keys, cells))
+    }
+    out
+}
+
+/// A tree with at most `depth` nested containers below this one.
+pub fn value(mut t: std.Tape, depth: u64) -> std.json.Value {
+    if depth == 0 {
+        return scalar(mut t)
+    }
+    match t.pick(7) {
+        0 => scalar(mut t),
+        1 => {
+            let keys = unique_keys(mut t, 4)
+            let values = Vec.new<std.json.Value>()
+            for _ in 0..keys.len() {
+                values.push(value(mut t, depth - 1))
+            }
+            hemawire.object(keys, values)
+        }
+        2 => {
+            let n = t.pick(4)
+            let items = Vec.new<std.json.Value>()
+            for _ in 0..n {
+                items.push(value(mut t, depth - 1))
+            }
+            list(items)
+        }
+        // A list of scalars, which TOON writes inline.
+        3 => {
+            let n = t.pick(6)
+            let items = Vec.new<std.json.Value>()
+            for _ in 0..n {
+                items.push(scalar(mut t))
+            }
+            list(items)
+        }
+        4 => {
+            let n = 1 + t.pick(4)
+            list(rows(mut t, n))
+        }
+        // An object of uniform objects: the shape of a keyed table.
+        5 => {
+            let keys = unique_keys(mut t, 4)
+            let values = rows(mut t, keys.len())
+            hemawire.object(keys, values)
+        }
+        // Uniform rows that also hold a nested object with fixed keys: the shape of a field group.
+        _ => {
+            let n = 1 + t.pick(3)
+            let outer = unique_keys(mut t, 2)
+            let inner = unique_keys(mut t, 2)
+            let items = Vec.new<std.json.Value>()
+            for _ in 0..n {
+                let cells = Vec.new<std.json.Value>()
+                for _ in 0..outer.len() {
+                    cells.push(scalar(mut t))
+                }
+                let group = Vec.new<std.json.Value>()
+                for _ in 0..inner.len() {
+                    group.push(scalar(mut t))
+                }
+                let keys = outer.clone()
+                if !keys.contains("group") {
+                    keys.push("group")
+                    cells.push(hemawire.object(inner, group))
+                }
+                items.push(hemawire.object(keys, cells))
+            }
+            list(items)
+        }
+    }
+}

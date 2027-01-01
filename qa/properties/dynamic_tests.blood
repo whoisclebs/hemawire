@@ -1,0 +1,19 @@
+namespace properties
+
+test "dynamic values keep their equivalence across formats" (seed: u64, mut t: std.Tape) {
+    let layout = layout(mut t)
+    let depth = 1 + t.pick(4)
+    let value = value(mut t, depth)
+    let result = try dynamic_mismatch(value, layout)
+    // `dbg` prints only for the shrunk input, after the search for a smaller one.
+    match result {
+        .Ok(mismatch) => {
+            if mismatch != "" { dbg("$mismatch, ${layout_text(layout)}: $value") }
+            assert mismatch == ""
+        }
+        .Err(error) => {
+            dbg("$error, ${layout_text(layout)}: $value")
+            assert false
+        }
+    }
+}

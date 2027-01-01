@@ -1,0 +1,41 @@
+namespace properties
+
+/// The draws of one tree, and of the layout.
+fn draw_case(mut t: std.Tape) -> Vec<u64> {
+    let start = t.at
+    let _ = tree(mut t)
+    let used = t.used_draws()
+    used.slice(start, used.len())
+}
+
+test "typed models keep their projection across formats" (seed: u64, mut t: std.Tape) {
+    let layout = layout(mut t)
+    let draws = draw_case(mut t)
+    let result = try typed_mismatch(draws, layout)
+    match result {
+        .Ok(mismatch) => {
+            if mismatch != "" { dbg("$mismatch, ${layout_text(layout)}: ${tree_view(rebuild(draws))}") }
+            assert mismatch == ""
+        }
+        .Err(error) => {
+            dbg("$error, ${layout_text(layout)}: ${tree_view(rebuild(draws))}")
+            assert false
+        }
+    }
+}
+
+test "omitted keys read as the declared defaults in both formats" (seed: u64, mut t: std.Tape) {
+    let layout = layout(mut t)
+    let draws = draw_case(mut t)
+    let result = try omission_mismatch(draws, layout)
+    match result {
+        .Ok(mismatch) => {
+            if mismatch != "" { dbg("$mismatch, ${layout_text(layout)}: ${tree_view(rebuild(draws))}") }
+            assert mismatch == ""
+        }
+        .Err(error) => {
+            dbg("$error, ${layout_text(layout)}: ${tree_view(rebuild(draws))}")
+            assert false
+        }
+    }
+}

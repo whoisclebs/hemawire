@@ -1,0 +1,88 @@
+/// The agreed equivalence for dynamic values, and the properties that use it.
+namespace properties
+
+/// What TOON keeps of a tree: every member, item, string and digit, in order. Numbers take the canonical
+/// form of TOON 4.4 section 2, so `1.50` is `1.5` and `-0` is `0`. JSON keeps the tree as it is.
+pub fn canonical(value: std.json.Value) -> std.json.Value {
+    match value {
+        .Number(raw) => {
+            let text = hemawire.canonical_number(raw.text) ?? "not a number"
+            .Number(std.json.Number { text })
+        }
+        .List(items) => {
+            let out = std.buf.new<std.json.Value>()
+            for i in 0..items.len() {
+                out.push(canonical(items[i]))
+            }
+            .List(out)
+        }
+        .Object { keys, values } => {
+            let names = std.buf.new<str>()
+            let out = std.buf.new<std.json.Value>()
+            for i in 0..keys.len() {
+                names.push(keys[i].clone())
+                out.push(canonical(values[i]))
+            }
+            .Object { keys: names, values: out }
+        }
+        .Null => .Null,
+        .Bool(b) => .Bool(b),
+        .Str(s) => .Str(s.clone()),
+    }
+}
+
+/// The writer and reader settings of one case.
+@derive(Copy)
+pub struct Layout {
+    pub indent: u64
+    pub delimiter: hemawire_toon.Delimiter
+    pub strict: bool
+}
+
+pub fn layout_text(layout: Layout) -> str {
+    let delimiter = match layout.delimiter {
+        .Comma => "comma",
+        .Tab => "tab",
+        .Pipe => "pipe",
+    }
+    "indent ${layout.indent}, $delimiter, strict ${layout.strict}"
+}
+
+pub fn layout(mut t: std.Tape) -> Layout {
+    let indent = 2 + t.pick(3)
+    let delimiter: hemawire_toon.Delimiter = match t.pick(3) {
+        0 => .Comma,
+        1 => .Tab,
+        _ => .Pipe,
+    }
+    let strict = t.pick(4) != 3
+    // An indent of 1 is the smallest accepted one.
+    Layout { indent: if t.pick(8) == 7 { 1 } else { indent }, delimiter, strict }
+}
+
+pub fn write_toon(value: std.json.Value, layout: Layout) -> str from {} fails { hemawire.Error } {
+    hemawire_toon.encode_value(value, .{ indent: layout.indent, delimiter: layout.delimiter })?
+}
+
+pub fn read_toon(text: str, layout: Layout) -> std.json.Value from {} fails { hemawire.Error } {
+    hemawire_toon.decode_value(text, .{ indent: layout.indent, strict: layout.strict })?
+}
+
+/// Every leg of the round trips. Returns the name of the first one that differs, or an empty string.
+pub fn dynamic_mismatch(value: std.json.Value, layout: Layout) -> str from {} fails { hemawire.Error } {
+    let expected = canonical(value)
+    let json = hemawire_json.encode_value(value)?
+    let from_json = hemawire_json.decode_value(json)?
+    if from_json != value { return "JSON round trip" }
+    if hemawire_json.encode_value(from_json)? != json { return "JSON text is not stable" }
+    let toon = write_toon(value, layout)?
+    let from_toon = read_toon(toon, layout)?
+    if from_toon != expected { return "TOON round trip" }
+    if write_toon(from_toon, layout)? != toon { return "TOON text is not stable" }
+    // JSON -> TOON -> JSON, and the other way round, through the text of each format.
+    let crossed = read_toon(write_toon(from_json, layout)?, layout)?
+    if hemawire_json.decode_value(hemawire_json.encode_value(crossed)?)? != expected { return "JSON to TOON to JSON" }
+    let back = hemawire_json.decode_value(hemawire_json.encode_value(from_toon)?)?
+    if write_toon(back, layout)? != toon { return "TOON to JSON to TOON" }
+    ""
+}
