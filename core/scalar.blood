@@ -13,6 +13,16 @@ impl Model for bool {
         }
         b
     }
+
+    @inline
+    fn write_json(x: Self, mut writer: JsonWriter) fails { Undecided } {
+        writer.out.push_bytes(if x { "true" } else { "false" })
+    }
+
+    @inline(always)
+    fn read_json(text: [u8], mut at: u64, mut _reader: JsonReader) -> bool fails { Undecided } {
+        try { std.Json.from_json(text, mut at)? } catch { std.json.Bad { .. } => fail Undecided {} }
+    }
 }
 
 /// Text stays text in both directions. A number is never turned into a string.
@@ -27,17 +37,16 @@ impl Model for str {
         }
         s.clone()
     }
-}
 
-/// The token of a number node. Hand-built nodes may hold anything, so it is validated here.
-priv fn number_text(value: std.json.Value, expected: str, ctx: Context) -> str from {} fails { Error } {
-    let .Number(raw) = value else {
-        fail Error { kind: .Type, context: ctx.clone(), expected: expected.clone(), found: type_name(value) }
+    @inline
+    fn write_json(x: Self, mut writer: JsonWriter) fails { Undecided } {
+        std.json.push_str(mut writer.out, x)
     }
-    if !valid_number(raw) {
-        fail Error { kind: .Syntax, context: ctx.clone(), expected: "number", found: "invalid token" }
+
+    @inline(always)
+    fn read_json(text: [u8], mut at: u64, mut _reader: JsonReader) -> str fails { Undecided } {
+        read_text(text, mut at)?
     }
-    raw.text.clone()
 }
 
 /// `-0` reads as `0`. A fraction or an exponent is a `Type` error, even when the value is whole.
@@ -47,12 +56,59 @@ impl Model for i64 {
     }
 
     fn from_value(value: std.json.Value, ctx: Context) -> i64 fails { Error } {
-        let text = number_text(value, "i64", ctx)?
-        if text.contains(".") || text.contains("e") || text.contains("E") {
+        let .Number(raw) = value else {
+            fail Error { kind: .Type, context: ctx.clone(), expected: "i64", found: type_name(value) }
+        }
+        let bytes: [u8] = raw.text
+        let len = bytes.len()
+        let start: u64 = 0
+        let neg = false
+        if len > 0 && bytes[0] == '-' {
+            neg = true
+            start = 1
+        }
+        if start + 1 == len && bytes[start] == '0' { return 0i64 }
+        if start < len && bytes[start] >= '1' && bytes[start] <= '9' {
+            let limit: u64 = if neg { 9223372036854775808u64 } else { 9223372036854775807u64 }
+            let mag: u64 = (bytes[start] - '0').to_u64()
+            let i: u64 = start + 1
+            let overflow = false
+            while i < len {
+                let c = bytes[i]
+                if c < '0' || c > '9' { break }
+                let d = (c - '0').to_u64()
+                if mag > (limit - d) / 10u64 {
+                    overflow = true
+                } else {
+                    mag = mag * 10u64 + d
+                }
+                i += 1
+            }
+            if i == len && !overflow {
+                if neg {
+                    if mag == 9223372036854775808u64 { return std.i64.MIN }
+                    return -(mag.to_i64())
+                }
+                return mag.to_i64()
+            }
+        }
+        if !valid_number_text(raw.text) {
+            fail Error { kind: .Syntax, context: ctx.clone(), expected: "number", found: "invalid token" }
+        }
+        if has_frac_or_exp(bytes) {
             fail Error { kind: .Type, context: ctx.clone(), expected: "i64", found: "number" }
         }
-        if value.as_i64() is .Some(n) { return n }
         fail Error { kind: .Range, context: ctx.clone(), expected: "i64", found: "integer" }
+    }
+
+    @inline
+    fn write_json(x: Self, mut writer: JsonWriter) fails { Undecided } {
+        writer.out.push_i64(x)
+    }
+
+    @inline
+    fn read_json(text: [u8], mut at: u64, mut _reader: JsonReader) -> i64 fails { Undecided } {
+        try { std.Json.from_json(text, mut at)? } catch { std.json.Bad { .. } => fail Undecided {} }
     }
 }
 
@@ -68,10 +124,28 @@ impl Model for f64 {
     }
 
     fn from_value(value: std.json.Value, ctx: Context) -> f64 fails { Error } {
-        let _ = number_text(value, "f64", ctx)?
+        let .Number(raw) = value else {
+            fail Error { kind: .Type, context: ctx.clone(), expected: "f64", found: type_name(value) }
+        }
+        if !valid_number_text(raw.text) {
+            fail Error { kind: .Syntax, context: ctx.clone(), expected: "number", found: "invalid token" }
+        }
         if value.as_f64() is .Some(n) {
             if std.f64.is_finite(n) { return n }
         }
         fail Error { kind: .Range, context: ctx.clone(), expected: "finite f64", found: "number" }
+    }
+
+    fn write_json(x: Self, mut writer: JsonWriter) fails { Undecided } {
+        // `put_f64` writes `null` for a number that is not finite.
+        if !std.f64.is_finite(x) && writer.non_finite == .Reject { fail Undecided {} }
+        let digits: [u8; 32] = [0u8; 32]
+        let length: u64 = 0
+        std.json.put_f64(mut digits, mut length, x)
+        writer.out.push_bytes(digits[0..length])
+    }
+
+    fn read_json(text: [u8], mut at: u64, mut _reader: JsonReader) -> f64 fails { Undecided } {
+        try { std.Json.from_json(text, mut at)? } catch { std.json.Bad { .. } => fail Undecided {} }
     }
 }

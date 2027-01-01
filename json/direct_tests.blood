@@ -1,0 +1,524 @@
+namespace hemawire_json
+
+// The direct path next to the tree path. Whatever it accepts, the tree accepts with the same result, and `decode` and
+// `encode` give what the tree alone gives, errors included.
+
+/// Writes and reads through the tree, and keeps all the context it was given.
+@derive(Eq, Show)
+priv struct Witness {
+    context: str
+    value: str
+}
+
+impl hemawire.Model for Witness {
+    fn to_value(x: Self, ctx: hemawire.Context) -> std.json.Value fails { hemawire.Error } {
+        if x.value == "refuse" { fail hemawire.Error { kind: .Type, context: ctx.clone(), expected: "a witness", found: "other" } }
+        let value = std.json.Value.parse(x.value) ?? std.json.Value.Null
+        let keys = std.buf.new<str>()
+        keys.push("context")
+        keys.push("value")
+        let values = std.buf.new<std.json.Value>()
+        values.push(.Str("$ctx"))
+        values.push(value)
+        .Object { keys, values }
+    }
+
+    fn from_value(value: std.json.Value, ctx: hemawire.Context) -> Witness fails { hemawire.Error } {
+        if value is .Bool(_) { fail hemawire.Error { kind: .Type, context: ctx.clone(), expected: "a witness", found: "bool" } }
+        Witness { context: "$ctx", value: value.encode() }
+    }
+}
+
+@hemawire.Model(rename_all: "kebab-case")
+@derive(Copy, Eq, Show, hemawire.Model)
+priv enum Level {
+    Low
+    VeryHigh
+    @hemawire.Model(rename: "a \"b\"", alias: "três")
+    Odd
+}
+
+@derive(Eq, Show, hemawire.Model)
+priv struct Line {
+    @hemawire.Model(rename: "preço \"x\"", alias: "price")
+    pub price: Option<f64>
+    pub n: i64
+    @hemawire.Model(omit_none: true)
+    pub inner: Option<Level>
+}
+
+@derive(Eq, Show, hemawire.Model)
+priv struct Doc {
+    @hemawire.Model(omit_none: true)
+    pub note: Option<str>
+    @hemawire.Model(alias: "old")
+    pub id: u64
+    pub a_name_longer_than_sixteen_bytes: str
+    pub level: Level
+    pub lines: Vec<Line>
+    @hemawire.Model(skip: true)
+    pub secret: u64 = 7
+    pub retries: u64 = 3
+    pub label: Option<str> = .Some("none")
+    pub by_key: std.Map<str, Witness>
+    pub seen: Option<Witness>
+    pub tags: Vec<str>
+    pub on: bool
+}
+
+priv fn same<T: hemawire.Model + std.Eq>(text: str, options: DecodeOptions) -> str {
+    let direct: std.Result<T, hemawire.Undecided> = try hemawire.JsonReader.decode<T>(text, options.unknown, options.duplicates, options.limits)
+    let tree: std.Result<T, hemawire.Error> = try decode_through_value<T>(text, options)
+    let whole: std.Result<T, hemawire.Error> = try decode<T>(text, options)
+    match (direct, tree) {
+        (.Ok(a), .Ok(b)) => if a != b { return "another value" },
+        (.Ok(_), .Err(_)) => return "accepted what the tree refuses",
+        (.Err(_), _) => {},
+    }
+    match (whole, tree) {
+        (.Ok(a), .Ok(b)) => if a == b { "" } else { "decode gives another value" },
+        (.Err(a), .Err(b)) => if a == b { "" } else { "decode gives another error" },
+        _ => "decode decides differently",
+    }
+}
+
+priv fn read_directly<T: hemawire.Model>(text: str, options: DecodeOptions) -> bool {
+    let direct: std.Result<T, hemawire.Undecided> = try hemawire.JsonReader.decode<T>(text, options.unknown, options.duplicates, options.limits)
+    direct is .Ok(_)
+}
+
+priv fn same_text<T: hemawire.Model>(value: T, options: EncodeOptions) -> str {
+    let direct: std.Result<str, hemawire.Undecided> = try hemawire.JsonWriter.encode(value, options.non_finite, options.limits)
+    let tree: std.Result<str, hemawire.Error> = try encode_through_value(value, .{ non_finite: options.non_finite, limits: options.limits })
+    match (direct, tree) {
+        (.Ok(a), .Ok(b)) => if a != b { return "another text" },
+        (.Ok(_), .Err(_)) => return "wrote what the tree refuses",
+        // A direct write counts an absent `omit_none` member towards the limit, and leaves the exact count to the tree.
+        (.Err(_), .Ok(_)) => if options.limits.max_members > 100 { return "gave up on a value the tree writes" },
+        (.Err(_), .Err(_)) => {},
+    }
+    let whole: std.Result<str, hemawire.Error> = try encode(value, options)
+    let whole_tree: std.Result<str, hemawire.Error> = try encode_through_value(value, options)
+    match (whole, whole_tree) {
+        (.Ok(a), .Ok(b)) => if a == b { "" } else { "encode gives another text" },
+        (.Err(a), .Err(b)) => if a == b { "" } else { "encode gives another error" },
+        _ => "encode decides differently",
+    }
+}
+
+priv fn one(mut t: std.Tape, pool: [str]) -> str {
+    pool[t.pick(pool.len())].clone()
+}
+
+priv fn blank(mut t: std.Tape) -> str {
+    if t.pick(6) != 5 { return "" }
+    one(mut t, [" ", "\n", "\t ", "\r\n  "])
+}
+
+priv fn number(mut t: std.Tape) -> str {
+    one(mut t, ["0", "1", "42", "-7", "-0", "18446744073709551615", "18446744073709551616", "9223372036854775807",
+        "9223372036854775808", "-9223372036854775808", "-9223372036854775809", "12345678901234567890123", "1.5", "0.0",
+        "-0.0", "1e2", "1E-3", "2.50", "1e999", "1e-999", "01", "1.", ".5", "+1", "--1", "1e", "0x1", "NaN"])
+}
+
+priv fn text(mut t: std.Tape) -> str {
+    one(mut t, [r#""""#, r#""a""#, r#""João""#, r#""a text with more than twenty-three bytes""#, r#""\n\"\\\/\b\f\r\t""#,
+        r#""\u0041\u00e9\uFFFF""#, r#""\ud83d\ude00""#, r#""\uD83D""#, r#""\ude00x""#, r#""\\ud800""#, r#""\u12""#,
+        r#""\x""#, "\"\u{1}\"", "\"\u{7f}\"", "\"a", r#""low""#, r#""very-high""#, r#""a \"b\"""#, r#""três""#])
+}
+
+/// Any value, mostly valid, that the model may not expect.
+priv fn anything(mut t: std.Tape, depth: u64) -> str {
+    match t.pick(if depth == 0 { 5 } else { 8 }) {
+        0 => "null",
+        1 => one(mut t, ["true", "false"]),
+        2 => number(mut t),
+        3 => text(mut t),
+        4 => one(mut t, ["{}", "[]", "nul", "", "]", "tru e"]),
+        5 => {
+            let out = "["
+            for i in 0..t.pick(4) {
+                if i > 0 { out.push(",") }
+                out.push(blank(mut t))
+                out.push(anything(mut t, depth - 1))
+                out.push(blank(mut t))
+            }
+            "$out]"
+        }
+        _ => {
+            let out = "{"
+            for i in 0..t.pick(4) {
+                if i > 0 { out.push(",") }
+                out.push(one(mut t, [r#""a""#, r#""b""#, r#""\u0061""#, r#""id""#, r#""""#]))
+                out.push(blank(mut t))
+                out.push(":")
+                out.push(anything(mut t, depth - 1))
+            }
+            "$out}"
+        }
+    }
+}
+
+/// An object of these members, sometimes with one dropped, repeated, moved, renamed, added or given another value.
+priv fn object(mut t: std.Tape, members: Vec<(str, str)>, other_keys: [str]) -> str {
+    let list: Vec<(str, str)> = []
+    for member in members {
+        let (key, value) = member
+        match t.pick(150) {
+            140 => {},
+            141 => {
+                list.push((key.clone(), value.clone()))
+                list.push((key.clone(), value.clone()))
+            }
+            142 => list.push((key.clone(), anything(mut t, 2))),
+            143 => list.push((one(mut t, other_keys), value.clone())),
+            144 => {
+                list.push((key.clone(), value.clone()))
+                list.push((one(mut t, other_keys), anything(mut t, 3)))
+            }
+            145 => {
+                let moved: Vec<(str, str)> = [(key.clone(), value.clone())]
+                moved.append_move(move list)
+                list = moved
+            }
+            _ => list.push((key.clone(), value.clone())),
+        }
+    }
+    let out = "{"
+    for i in 0..list.len() {
+        let (key, value) = list[i]
+        if i > 0 { out.push(",") }
+        out.push("${blank(mut t)}$key${blank(mut t)}:${blank(mut t)}$value${blank(mut t)}")
+    }
+    "$out}"
+}
+
+priv fn line(mut t: std.Tape) -> str {
+    let price = one(mut t, ["null", "1.5", "0", "-2e3", "9007199254740993"])
+    let n = one(mut t, ["0", "-0", "-15", "9223372036854775807"])
+    let inner = one(mut t, ["null", r#""low""#, r#""a \"b\"""#, r#""tr\u00eas""#])
+    object(mut t, [(r#""preço \"x\"""#, price), (r#""n""#, n), (r#""inner""#, inner)], [r#""price""#, r#""pre\u00e7o \u0022x\"""#, r#""z""#])
+}
+
+priv fn list_of(mut t: std.Tape, item: (mut std.Tape) -> str) -> str {
+    let out = "["
+    for i in 0..t.pick(4) {
+        if i > 0 { out.push(",") }
+        out.push(blank(mut t))
+        out.push(item(mut t))
+        out.push(blank(mut t))
+    }
+    "$out]"
+}
+
+priv fn document(mut t: std.Tape) -> str {
+    let lines = list_of(mut t, { mut t => line(mut t) })
+    let tags = list_of(mut t, { mut t => one(mut t, [r#""a""#, r#""é\n""#, r#""""#]) })
+    let by_key = match t.pick(4) {
+        0 => "{}",
+        1 => r#"{"k":1}"#,
+        2 => r#"{"k" : {"a":[1,2.50,{"b":null}]},"\u00e9 \"":"x","a.b":[]}"#,
+        _ => "{\"k\":${anything(mut t, 2)},\"j\":${anything(mut t, 1)}}",
+    }
+    let seen = if t.pick(3) == 0 { "null" } else { r#"{"x":[1,{"y":"z"}]}"# }
+    let level = one(mut t, [r#""low""#, r#""very-high""#, r#""a \"b\"""#])
+    let doc = object(mut t, [
+        (r#""note""#, one(mut t, ["null", r#""n""#])), (r#""id""#, one(mut t, ["0", "9007199254740993", "18446744073709551615"])),
+        (r#""a_name_longer_than_sixteen_bytes""#, r#""João""#), (r#""level""#, level), (r#""lines""#, lines),
+        (r#""retries""#, "5"), (r#""label""#, one(mut t, ["null", r#""l""#])), (r#""by_key""#, by_key), (r#""seen""#, seen),
+        (r#""tags""#, tags), (r#""on""#, one(mut t, ["true", "false"])),
+    ], [r#""old""#, r#""o\u006cd""#, r#""secret""#, r#""extra""#, r#""i\u0064""#, r#""z""#])
+    let damage = t.pick(20)
+    if damage < 16 { return "${blank(mut t)}$doc${blank(mut t)}" }
+    if damage == 16 { return "$doc${anything(mut t, 0)}" }
+    // Cut it between two characters, and mostly go on with the rest after another character in place of one.
+    let at = t.pick(doc.len())
+    while at > 0 && doc.byte(at) >= 0x80 { at -= 1 }
+    let before = doc[0..at]
+    if damage == 17 || doc.byte(at) >= 0x80 { return before.clone() }
+    let other = one(mut t, ["", " ", ",", ":", "\"", "\\", "{", "}", "[", "]", "0", "-", "e", ".", "\n", "\u{0}", "é"])
+    "$before$other${doc[at + 1..]}"
+}
+
+priv fn limits(mut t: std.Tape) -> hemawire.Limits {
+    match t.pick(6) {
+        4 => hemawire.Limits { max_depth: t.pick(7) },
+        5 => hemawire.Limits { max_members: t.pick(14) },
+        _ => hemawire.Limits {},
+    }
+}
+
+priv fn decode_options(mut t: std.Tape) -> DecodeOptions {
+    DecodeOptions {
+        unknown: if t.bool() { .Ignore } else { .Reject },
+        duplicates: if t.pick(3) == 0 { .KeepFirst } else if t.bool() { .KeepLast } else { .Reject },
+        limits: limits(mut t),
+    }
+}
+
+test "a direct read agrees with the tree" (seed: u64, mut t: std.Tape) {
+    for _ in 0..8 {
+        let input = document(mut t)
+        let options = decode_options(mut t)
+        let mismatch = same<Doc>(input, options)
+        if mismatch != "" { dbg("$mismatch: $input") }
+        assert mismatch == ""
+    }
+}
+
+test "most generated documents are read directly" {
+    let direct: u64 = 0
+    let good: u64 = 0
+    for seed in 0..300u64 {
+        let t = std.tape.fresh(seed)
+        let input = document(mut t)
+        let options = DecodeOptions { unknown: .Ignore }
+        let tree: std.Result<Doc, hemawire.Error> = try decode_through_value<Doc>(input, options)
+        if tree is .Ok(_) { good += 1 }
+        if read_directly<Doc>(input, options) { direct += 1 }
+    }
+    // What the tree accepts and the direct read leaves to it: escaped keys of unknown members, and surrogate pairs in
+    // the value of a manual model.
+    assert good > 100
+    assert direct * 10 >= good * 9
+}
+
+test "skipping an ignored member checks what the tree checks" (seed: u64, mut t: std.Tape) {
+    for _ in 0..16 {
+        let inner = anything(mut t, 4)
+        let input = "{\"z\":$inner,\"n\":1,\"price\":null}"
+        let options = DecodeOptions { unknown: .Ignore, ..decode_options(mut t) }
+        let mismatch = same<Line>(input, options)
+        if mismatch != "" { dbg("$mismatch: $input") }
+        assert mismatch == ""
+    }
+}
+
+test "every token is read directly exactly when the tree reads it" {
+    let tokens: Vec<str> = ["null", "true", "false", "tru", "truex", "nullx", "null ", " 1", "1 ", "1 2", "", " ", "[]", "{}", "[1]", "[1,]", "[,1]", "[1 2]", "[1", "\u{feff}1"]
+    let t = std.tape.fresh(1)
+    // Every entry of both pools comes up many times in this many draws.
+    for _ in 0..2000u64 { tokens.push(if t.bool() { number(mut t) } else { text(mut t) }) }
+    for token in tokens {
+        for input in [token.clone(), "[$token]", "[$token,$token]", "[ $token ]"] {
+            let options = DecodeOptions {}
+            assert same<u64>(input, options) == ""
+            assert same<i64>(input, options) == ""
+            assert same<f64>(input, options) == ""
+            assert same<bool>(input, options) == ""
+            assert same<str>(input, options) == ""
+            assert same<Option<Vec<Option<u64>>>>(input, options) == ""
+            assert same<Vec<Option<f64>>>(input, options) == ""
+            let read: std.Result<Vec<u64>, hemawire.Error> = try decode_through_value<Vec<u64>>(input, options)
+            assert read_directly<Vec<u64>>(input, options) == (read is .Ok(_))
+            let words: std.Result<Vec<str>, hemawire.Error> = try decode_through_value<Vec<str>>(input, options)
+            assert read_directly<Vec<str>>(input, options) == (words is .Ok(_))
+            let reals: std.Result<Vec<f64>, hemawire.Error> = try decode_through_value<Vec<f64>>(input, options)
+            assert read_directly<Vec<f64>>(input, options) == (reals is .Ok(_))
+        }
+    }
+}
+
+test "more ignored keys than are compared in pairs" {
+    for count in [2u64, 31, 32, 33, 34, 200] {
+        for repeat in [false, true] {
+            let input = "{\"n\":1,\"price\":null"
+            for i in 0..count { input.push(",\"key $i\":$i") }
+            if repeat { input.push(",\"key 1\":0") }
+            input.push("}")
+            let options = DecodeOptions { unknown: .Ignore }
+            assert same<Line>(input, options) == ""
+            assert read_directly<Line>(input, options) == !repeat
+            for most in count..count + 5 {
+                let few = DecodeOptions { unknown: .Ignore, limits: .{ max_members: most } }
+                assert same<Line>(input, few) == ""
+                assert same<Line>("{\"z\":$input,\"n\":1,\"price\":null}", few) == ""
+            }
+        }
+    }
+}
+
+test "an escape does not hide a repeated key" {
+    for members in [r#""z":1,"\u007a":2"#, r#""\u007a":1,"z":2"#, r#""y":{"z":1,"\u007a":2}"#, r#""\u006e":2"#, r#""pri\u0063e":1"#] {
+        for unknown in [hemawire.UnknownFields.Ignore, .Reject] {
+            for duplicates in [hemawire.DuplicateKeys.Reject, .KeepFirst, .KeepLast] {
+                assert same<Line>("{\"n\":1,\"price\":null,$members}", .{ unknown, duplicates }) == ""
+            }
+        }
+    }
+}
+
+test "depth limits hold at each level" {
+    for depth in 0..6u64 {
+        let options = DecodeOptions { unknown: .Ignore, limits: .{ max_depth: depth } }
+        for input in ["1", "[]", "[[1]]", "[[]]", "[[[]]]", "[[[[1]]]]"] {
+            assert same<Vec<Vec<Vec<u64>>>>(input, options) == ""
+            assert same<Vec<Vec<u64>>>(input, options) == ""
+            assert same<Witness>(input, options) == ""
+            assert same<Vec<Witness>>(input, options) == ""
+            assert same<std.Map<str, Witness>>("{\"k\":$input}", options) == ""
+            assert same<Line>("{\"z\":$input,\"n\":1,\"price\":null}", options) == ""
+        }
+        for value in ["1", "[]", "[[1]]", r#"{"a":[]}"#] {
+            let manual = Witness { context: "", value: value.clone() }
+            let lists: Vec<Vec<Witness>> = [[manual.clone()], []]
+            assert same_text(manual, .{ limits: options.limits }) == ""
+            assert same_text(lists, .{ limits: options.limits }) == ""
+        }
+    }
+}
+
+priv fn string(mut t: std.Tape) -> str {
+    let out = ""
+    for _ in 0..t.pick(5) {
+        if t.pick(3) == 0 {
+            out.push_scalar(t.pick(0x80).to_u32())
+        } else {
+            out.push(one(mut t, ["a", "é", "漢", "😀", "\u{2028}", "a text with more than twenty-three bytes"]))
+        }
+    }
+    out
+}
+
+priv fn real(mut t: std.Tape) -> f64 {
+    match t.pick(8) {
+        0 => 0.0,
+        1 => -0.0,
+        2 => 0.1,
+        3 => 1e300 * 1e300,
+        4 => 100.0,
+        _ => std.f64.from_bits(t.draw<u64>()),
+    }
+}
+
+priv fn witness(mut t: std.Tape) -> Witness {
+    Witness { context: "", value: one(mut t, ["1", "2.50", "null", r#"{"a":[1,{"b":"é\n"}]}"#, r#"{"a":1,"a":2}"#, "[[[1]]]", "refuse"]) }
+}
+
+priv fn value(mut t: std.Tape) -> Doc {
+    let lines: Vec<Line> = []
+    for _ in 0..t.pick(3) {
+        lines.push(Line {
+            price: if t.bool() { .Some(real(mut t)) } else { .None },
+            n: t.draw<i64>(),
+            inner: match t.pick(4) { 0 => .None, 1 => .Some(.Low), 2 => .Some(.VeryHigh), _ => .Some(.Odd) },
+        })
+    }
+    let by_key = std.Map.new<str, Witness>()
+    for _ in 0..t.pick(3) { by_key.insert(string(mut t), witness(mut t)) }
+    let tags: Vec<str> = []
+    for _ in 0..t.pick(3) { tags.push(string(mut t)) }
+    Doc {
+        note: if t.bool() { .Some(string(mut t)) } else { .None },
+        id: t.draw<u64>(),
+        a_name_longer_than_sixteen_bytes: string(mut t),
+        level: if t.bool() { .Low } else { .Odd },
+        lines,
+        retries: t.pick(5),
+        label: if t.bool() { .Some(string(mut t)) } else { .None },
+        by_key,
+        seen: if t.bool() { .Some(witness(mut t)) } else { .None },
+        tags,
+        on: t.bool(),
+    }
+}
+
+test "a direct write agrees with the tree" (seed: u64, mut t: std.Tape) {
+    for _ in 0..8 {
+        let doc = value(mut t)
+        let options = EncodeOptions { non_finite: if t.bool() { .Null } else { .Reject }, limits: limits(mut t), indent: t.pick(3) }
+        let mismatch = same_text(doc, options)
+        if mismatch != "" { dbg("$mismatch: $doc") }
+        assert mismatch == ""
+    }
+}
+
+test "every ASCII character is written as the tree writes it" {
+    for c in 0..0x80u64 {
+        for around in ["", "a", "a text with more than twenty-three bytes"] {
+            let out = around.clone()
+            out.push_scalar(c.to_u32())
+            out.push(around)
+            assert same_text(out, .{}) == ""
+            let keyed = std.Map.new<str, str>()
+            keyed.insert(out.clone(), out)
+            assert same_text(keyed, .{}) == ""
+        }
+    }
+}
+
+@derive(Eq, Show, hemawire.Model)
+priv struct AllOptional {
+    @hemawire.Model(omit_none: true)
+    pub a: Option<u64>
+    @hemawire.Model(omit_none: true)
+    pub b: Option<Level>
+    @hemawire.Model(omit_none: true)
+    pub c: Option<str>
+}
+
+@derive(Eq, Show, hemawire.Model)
+priv struct Nothing {}
+
+test "commas follow the members that are written" {
+    for a in [Option<u64>.None, .Some(1)] {
+        for b in [Option<Level>.None, .Some(.Low)] {
+            for c in [Option<str>.None, .Some("{")] {
+                let x = AllOptional { a, b, c: c.clone() }
+                assert same_text(x, .{}) == ""
+                assert same<AllOptional>(encode(x)?, .{}) == ""
+                assert decode<AllOptional>(encode(x)?)? == x
+            }
+        }
+    }
+    assert encode(Nothing {})? == "{}"
+    assert read_directly<Nothing>(" { } ", .{})
+    assert same<Nothing>(r#"{"a":1}"#, .{}) == ""
+    assert same<Nothing>(r#"{"a":1}"#, .{ unknown: .Ignore }) == ""
+}
+
+// More members than one 64-bit word keeps track of.
+@derive(Eq, Show, hemawire.Model)
+priv struct Wide {
+    pub f0: u64, pub f1: u64, pub f2: u64, pub f3: u64, pub f4: u64, pub f5: u64, pub f6: u64, pub f7: u64, pub f8: u64, pub f9: u64
+    pub f10: u64, pub f11: u64, pub f12: u64, pub f13: u64, pub f14: u64, pub f15: u64, pub f16: u64, pub f17: u64, pub f18: u64, pub f19: u64
+    pub f20: u64, pub f21: u64, pub f22: u64, pub f23: u64, pub f24: u64, pub f25: u64, pub f26: u64, pub f27: u64, pub f28: u64, pub f29: u64
+    pub f30: u64, pub f31: u64, pub f32: u64, pub f33: u64, pub f34: u64, pub f35: u64, pub f36: u64, pub f37: u64, pub f38: u64, pub f39: u64
+    pub f40: u64, pub f41: u64, pub f42: u64, pub f43: u64, pub f44: u64, pub f45: u64, pub f46: u64, pub f47: u64, pub f48: u64, pub f49: u64
+    pub f50: u64, pub f51: u64, pub f52: u64, pub f53: u64, pub f54: u64, pub f55: u64, pub f56: u64, pub f57: u64, pub f58: u64, pub f59: u64
+    pub f60: u64, pub f61: u64, pub f62: u64, pub f63: u64, pub f64: u64, pub f65: u64, pub f66: u64, pub f67: u64, pub f68: u64, pub f69: u64
+}
+
+priv fn wide(keys: Vec<u64>) -> str {
+    let out = "{"
+    for i in 0..keys.len() {
+        if i > 0 { out.push(",") }
+        out.push("\"f${keys[i]}\":${keys[i] + 1}")
+    }
+    "$out}"
+}
+
+test "every member of a wide model is needed, and only once" {
+    let declared: Vec<u64> = []
+    let reversed: Vec<u64> = []
+    for i in 0..70u64 {
+        declared.push(i)
+        reversed.push(69 - i)
+    }
+    for keys in [declared, reversed] {
+        let whole = wide(keys)
+        assert read_directly<Wide>(whole, .{})
+        assert same<Wide>(whole, .{}) == ""
+        assert same_text(decode<Wide>(whole)?, .{}) == ""
+        for i in 0..70u64 {
+            let twice = keys.clone()
+            twice.push(i)
+            assert !read_directly<Wide>(wide(twice), .{})
+            assert same<Wide>(wide(twice), .{}) == ""
+            let without: Vec<u64> = []
+            for key in keys { if key != i { without.push(key) } }
+            assert !read_directly<Wide>(wide(without), .{})
+            assert same<Wide>(wide(without), .{}) == ""
+        }
+    }
+}

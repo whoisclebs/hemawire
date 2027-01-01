@@ -7,20 +7,50 @@ impl<T: Model> Model for Vec<T> {
     fn to_value(x: Self, ctx: Context) -> std.json.Value fails { Error } {
         // The node holds `std.buf` storage, which is not `std.Vec`.
         let items = std.buf.new<std.json.Value>()
+        // Only the final segment changes between siblings.
+        let child = ctx.index(0)
+        let depth = ctx.segments.len()
         for i in 0..x.len() {
-            items.push(to_value<T>(x[i], ctx.index(i))?)
+            child.segments[depth] = .Index(i)
+            items.push(to_value<T>(x[i], child)?)
         }
-        .List(items)
+        .List(move items)
     }
 
     fn from_value(value: std.json.Value, ctx: Context) -> Vec<T> fails { Error } {
         let .List(items) = value else {
             fail Error { kind: .Type, context: ctx.clone(), expected: "list", found: type_name(value) }
         }
-        let out = Vec.new<T>()
+        let out = Vec.with_capacity<T>(items.len())
+        let child = ctx.index(0)
+        let depth = ctx.segments.len()
         for i in 0..items.len() {
-            out.push(from_value<T>(items[i], ctx.index(i))?)
+            child.segments[depth] = .Index(i)
+            out.push(from_value<T>(items[i], child)?)
         }
+        out
+    }
+
+    fn write_json(x: Self, mut writer: JsonWriter) fails { Undecided } {
+        JsonWriter.open(mut writer, 0)?
+        writer.out.push_byte('[')
+        for i in 0..x.len() {
+            if i > 0 { writer.out.push_byte(',') }
+            put_step(mut writer.steps, writer.depth, JsonStep { from: i, to: std.u64.MAX })
+            Model.write_json(x[i], mut writer)?
+        }
+        JsonWriter.close(mut writer, ']')
+    }
+
+    fn read_json(text: [u8], mut at: u64, mut reader: JsonReader) -> Vec<T> fails { Undecided } {
+        let out: Vec<T> = []
+        let more = open_list(text, mut at, mut reader)?
+        while more {
+            put_step(mut reader.steps, reader.depth, JsonStep { from: out.len(), to: std.u64.MAX })
+            out.push(Model.read_json(text, mut at, mut reader)?)
+            more = more_items(text, mut at)?
+        }
+        reader.depth -= 1
         out
     }
 }
@@ -35,11 +65,14 @@ impl<V: Model> Model for std.Map<str, V> {
         let entries = x.values_view()
         let keys = std.buf.new<str>()
         let values = std.buf.new<std.json.Value>()
+        let child = ctx.field("")
+        let depth = ctx.segments.len()
         for i in 0..names.len() {
+            child.segments[depth] = .Field(names[i].clone())
             keys.push(names[i].clone())
-            values.push(to_value<V>(entries[i], ctx.field(names[i]))?)
+            values.push(to_value<V>(entries[i], child)?)
         }
-        .Object { keys, values }
+        .Object { keys: move keys, values: move values }
     }
 
     fn from_value(value: std.json.Value, ctx: Context) -> std.Map<str, V> fails { Error } {
@@ -55,6 +88,8 @@ impl<V: Model> Model for std.Map<str, V> {
             for i in 0..keys.len() { last.insert(keys[i].clone(), i) }
         }
         let out = std.Map.new<str, V>()
+        let child = ctx.field("")
+        let depth = ctx.segments.len()
         for i in 0..keys.len() {
             if out.contains(keys[i]) {
                 if ctx.duplicates == .Reject {
@@ -67,8 +102,47 @@ impl<V: Model> Model for std.Map<str, V> {
                 let found: std.Result<u64, std.NotFound> = try last.get(keys[i])
                 if found is .Ok(index) { at = index }
             }
-            out.insert(keys[i].clone(), from_value<V>(values[at], ctx.field(keys[i]))?)
+            child.segments[depth] = .Field(keys[i].clone())
+            out.insert(keys[i].clone(), from_value<V>(values[at], child)?)
         }
+        out
+    }
+
+    fn write_json(x: Self, mut writer: JsonWriter) fails { Undecided } {
+        let names = x.keys_view()
+        let entries = x.values_view()
+        JsonWriter.open(mut writer, names.len())?
+        writer.out.push_byte('{')
+        for i in 0..names.len() {
+            if i > 0 { writer.out.push_byte(',') }
+            let from = writer.out.len() + 1
+            std.json.push_str(mut writer.out, names[i])
+            put_step(mut writer.steps, writer.depth, JsonStep { from, to: writer.out.len() - 1 })
+            writer.out.push_byte(':')
+            Model.write_json(entries[i], mut writer)?
+        }
+        JsonWriter.close(mut writer, '}')
+    }
+
+    fn read_json(text: [u8], mut at: u64, mut reader: JsonReader) -> std.Map<str, V> fails { Undecided } {
+        let out = std.Map.new<str, V>()
+        let more = JsonReader.open(text, mut at, mut reader, 0)?
+        while more {
+            at = std.json.skip_ws(text, at)
+            let from = at + 1
+            let name = read_text(text, mut at)?
+            put_step(mut reader.steps, reader.depth, JsonStep { from, to: at - 1 })
+            at = std.json.skip_ws(text, at)
+            if at >= text.len() || text[at] != ':' || out.len() >= reader.limits.max_members { fail Undecided {} }
+            at += 1
+            let value: V = Model.read_json(text, mut at, mut reader)?
+            let before = out.len()
+            out.insert(name, value)
+            // A repeated key, whichever the policy.
+            if out.len() == before { fail Undecided {} }
+            more = JsonReader.more(text, mut at)?
+        }
+        reader.depth -= 1
         out
     }
 }

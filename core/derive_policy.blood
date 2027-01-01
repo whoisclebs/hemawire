@@ -5,10 +5,7 @@ namespace hemawire
 /// Find the one member called by any of `names`, and the name it used. The first name is the
 /// canonical one: two assignments, under the same or different names, are reported on it.
 /// `ctx.duplicates` can instead take the first or the last of them, in the order of the object.
-priv fn member_of(value: std.json.Value, names: Vec<str>, ctx: Context) -> Option<(str, std.json.Value)> from {} fails { Error } {
-    let .Object { keys, values } = value else {
-        fail Error { kind: .Type, context: ctx.clone(), expected: "object", found: type_name(value) }
-    }
+priv fn member_of_index(keys: buf<str>, values: buf<std.json.Value>, names: Vec<str>, ctx: Context) -> Option<u64> from {} fails { Error } {
     if keys.len() != values.len() {
         fail Error { kind: .Syntax, context: ctx.clone(), expected: "paired keys and values", found: "malformed object" }
     }
@@ -24,34 +21,39 @@ priv fn member_of(value: std.json.Value, names: Vec<str>, ctx: Context) -> Optio
             found = .Some(i)
         }
     }
-    let .Some(i) = found else { return .None }
-    .Some((keys[i].clone(), values[i].clone()))
+    found
 }
 
 /// `required` for a field that also answers to `alias`. An error inside the value is reported
 /// under the name the input used, and a missing field under `name`.
 pub fn required_aliased<T: Model>(value: std.json.Value, name: str, alias: str, ctx: Context) -> T from {} fails { Error } {
-    let found = member_of(value, [name.clone(), alias.clone()], ctx)?
-    let .Some((used, node)) = found else {
+    let .Object { keys, values } = value else {
+        fail Error { kind: .Type, context: ctx.clone(), expected: "object", found: type_name(value) }
+    }
+    let .Some(i) = member_of_index(keys, values, [name.clone(), alias.clone()], ctx)? else {
         fail Error { kind: .Missing, context: ctx.field(name), expected: "required field", found: "absent" }
     }
-    from_value<T>(node, ctx.field(used))?
+    decode_field<T>(values[i], keys[i], ctx)?
 }
 
 /// `optional` for a field that also answers to `alias`.
 pub fn optional_aliased<T: Model>(value: std.json.Value, name: str, alias: str, ctx: Context) -> Option<T> from {} fails { Error } {
-    let found = member_of(value, [name.clone(), alias.clone()], ctx)?
-    let .Some((used, node)) = found else { return .None }
-    if node is .Null { return .None }
-    .Some(from_value<T>(node, ctx.field(used))?)
+    let .Object { keys, values } = value else {
+        fail Error { kind: .Type, context: ctx.clone(), expected: "object", found: type_name(value) }
+    }
+    let .Some(i) = member_of_index(keys, values, [name.clone(), alias.clone()], ctx)? else { return .None }
+    if values[i] is .Null { return .None }
+    .Some(decode_field<T>(values[i], keys[i], ctx)?)
 }
 
 /// Decode a field that has a default. `None` means the key is missing. A `null` is decoded by
 /// `T`, so it never turns into the default.
 pub fn present<T: Model>(value: std.json.Value, names: Vec<str>, ctx: Context) -> Option<T> from {} fails { Error } {
-    let found = member_of(value, names, ctx)?
-    let .Some((used, node)) = found else { return .None }
-    .Some(from_value<T>(node, ctx.field(used))?)
+    let .Object { keys, values } = value else {
+        fail Error { kind: .Type, context: ctx.clone(), expected: "object", found: type_name(value) }
+    }
+    let .Some(i) = member_of_index(keys, values, names, ctx)? else { return .None }
+    .Some(decode_field<T>(values[i], keys[i], ctx)?)
 }
 
 /// `object`, leaving out each member whose `omitted` flag is set.

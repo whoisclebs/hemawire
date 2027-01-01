@@ -1,0 +1,332 @@
+namespace hemawire
+
+// The direct half of a derived model: `write_json` and `read_json`. They hold no rule of their own. What they accept has
+// to be what `to_value` and `from_value` accept, and the rest is `Undecided`.
+
+/// `"name":` as the writer gives it.
+priv fn key_token(name: str) -> str {
+    let out = std.json.encode(name)
+    out.push(":")
+    out
+}
+
+/// Whether a model of this type never goes through the tree, so that nobody asks for the path to it.
+priv fn is_plain(s: std.meta.Schema, ty: std.meta.Ty, depth: u64) -> bool {
+    match std.meta.ty_node(s, ty) {
+        .Str | .Bool | .Scalar { .. } => return true,
+        _ => {},
+    }
+    if depth > 8 { return false }
+    for outer in ["std.Option", "std.Vec"] {
+        if std.meta.instance_item(s, ty, outer) is .Some(item) { return is_plain(s, item, depth + 1) }
+    }
+    false
+}
+
+/// The names of `write_json(x, mut writer)`.
+@derive(Copy)
+priv struct WriteDefs {
+    open: std.meta.Def
+    close: std.meta.Def
+    raw: std.meta.Def
+    raw_member: std.meta.Def
+    at_last: std.meta.Def
+}
+
+priv fn write_defs(s: std.meta.Schema) -> WriteDefs fails { std.meta.Refused } {
+    WriteDefs {
+        open: std.meta.declared_use(s, "hemawire.JsonWriter.open")?,
+        close: std.meta.declared_use(s, "hemawire.JsonWriter.close")?,
+        raw: std.meta.declared_use(s, "hemawire.JsonWriter.raw")?,
+        raw_member: std.meta.declared_use(s, "hemawire.JsonWriter.raw_member")?,
+        at_last: std.meta.declared_use(s, "hemawire.JsonWriter.at_last")?,
+    }
+}
+
+/// `fields` are the ones on the wire, in the declared order.
+priv fn derive_write_json(s: std.meta.Schema, mut b: std.meta.Builder, fields: Vec<FieldDescriptor>) -> std.meta.Expr fails { std.meta.Refused } {
+    let d = write_defs(s)?
+    let x = std.meta.param(mut b, 0)
+    let writer = std.meta.param(mut b, 1)
+    let count = std.meta.u64_lit(mut b, fields.len())
+    let steps: Vec<std.meta.Step> = [.Do { expr: propagate(mut b, call_fn(mut b, d.open, [], [std.meta.inout_arg(writer), std.meta.read_arg(count)])) }]
+    // Whether a member written before this one is certain, so that the comma is too.
+    let follows = false
+    if fields.is_empty() || fields[0].omit_none {
+        let brace = std.meta.str_lit(mut b, "{")
+        steps.push(.Do { expr: call_fn(mut b, d.raw, [], [std.meta.inout_arg(writer), std.meta.read_arg(brace)]) })
+    }
+    for i in 0..fields.len() {
+        let f = fields[i].clone()
+        let token = key_token(f.wire_name)
+        let text = token.clone()
+        let callee = d.raw_member
+        if follows {
+            text = ",$token"
+            callee = d.raw
+        } else if i == 0 && !f.omit_none {
+            text = "{$token"
+            callee = d.raw
+        }
+        let member = field_expr(mut b, x, f.name)
+        let text_lit = std.meta.str_lit(mut b, text)
+        let write: Vec<std.meta.Step> = [.Do { expr: call_fn(mut b, callee, [], [std.meta.inout_arg(writer), std.meta.read_arg(text_lit)]) }]
+        if !is_plain(s, f.ty, 0) {
+            let length = std.meta.u64_lit(mut b, token.len() - 3)
+            write.push(.Do { expr: call_fn(mut b, d.at_last, [], [std.meta.inout_arg(writer), std.meta.read_arg(length)]) })
+        }
+        write.push(.Do { expr: propagate(mut b, call_trait(mut b, s.trait_def, "write_json", [std.meta.read_arg(member), std.meta.inout_arg(writer)])) })
+        let body = std.meta.seq(mut b, write, std.meta.unit(mut b))
+        if f.omit_none {
+            let option = std.meta.declared_use(s, "std.Option")?
+            let absent = is_variant(mut b, field_expr(mut b, x, f.name), option, "None")
+            body = if_expr(mut b, not_expr(mut b, absent), body, std.meta.unit(mut b))
+        } else {
+            follows = true
+        }
+        steps.push(.Do { expr: body })
+    }
+    let close = d.close
+    steps.push(.Do { expr: quote { $close(mut $writer, '}') } })
+    std.meta.seq(mut b, steps, std.meta.unit(mut b))
+}
+
+/// The names of `read_json(text, mut at, mut reader)`.
+priv struct ReadDefs {
+    open: std.meta.Def
+    more: std.meta.Def
+    close: std.meta.Def
+    mark: std.meta.Def
+    next_is: std.meta.Def
+    next_is4: std.meta.Def
+    next_is8: std.meta.Def
+    key: std.meta.Def
+    key_is: std.meta.Def
+    at_last: std.meta.Def
+    at_key: std.meta.Def
+    member: std.meta.Def
+    ignore: std.meta.Def
+    key_ty: std.meta.Def
+    undecided: std.meta.Def
+    option: std.meta.Def
+}
+
+priv fn read_defs(s: std.meta.Schema) -> ReadDefs fails { std.meta.Refused } {
+    ReadDefs {
+        open: std.meta.declared_use(s, "hemawire.JsonReader.open")?,
+        more: std.meta.declared_use(s, "hemawire.JsonReader.more")?,
+        close: std.meta.declared_use(s, "hemawire.JsonReader.close")?,
+        mark: std.meta.declared_use(s, "hemawire.JsonReader.mark")?,
+        next_is: std.meta.declared_use(s, "hemawire.JsonReader.next_is")?,
+        next_is4: std.meta.declared_use(s, "hemawire.JsonReader.next_is4")?,
+        next_is8: std.meta.declared_use(s, "hemawire.JsonReader.next_is8")?,
+        key: std.meta.declared_use(s, "hemawire.JsonReader.key")?,
+        key_is: std.meta.declared_use(s, "hemawire.JsonKey.is")?,
+        at_last: std.meta.declared_use(s, "hemawire.JsonReader.at_last")?,
+        at_key: std.meta.declared_use(s, "hemawire.JsonReader.at_key")?,
+        member: std.meta.declared_use(s, "hemawire.JsonReader.member")?,
+        ignore: std.meta.declared_use(s, "hemawire.JsonReader.ignore")?,
+        key_ty: std.meta.declared_use(s, "hemawire.JsonKey")?,
+        undecided: std.meta.declared_use(s, "hemawire.Undecided")?,
+        option: std.meta.declared_use(s, "std.Option")?,
+    }
+}
+
+priv fn give_up(mut b: std.meta.Builder, d: ReadDefs) -> std.meta.Expr {
+    let why = std.meta.push_expr(mut b, .StructInit { ty: d.undecided, type_args: [], fields: [] })
+    std.meta.push_expr(mut b, .Fail { value: why })
+}
+
+/// `fields` are the ones on the wire, in the declared order.
+///
+/// The members are first tried in that order, each with one comparison of its whole `"name":`. What is left after the
+/// first surprise, such as another order, a space before the colon or an alias, goes through a loop that looks each key up.
+priv fn derive_read_json(s: std.meta.Schema, mut b: std.meta.Builder, fields: Vec<FieldDescriptor>) -> std.meta.Expr fails { std.meta.Refused } {
+    let d = read_defs(s)?
+    let text = std.meta.param(mut b, 0)
+    let at = std.meta.param(mut b, 1)
+    let reader = std.meta.param(mut b, 2)
+    let u64_ty = std.meta.push_ty(mut b, .Scalar { kind: .U64 })
+    let bool_ty = std.meta.push_ty(mut b, .Bool)
+    let count = std.meta.u64_lit(mut b, fields.len())
+    let open = std.meta.local(mut b, "hw_open")
+    let mark = std.meta.local(mut b, "hw_mark")
+    let key = std.meta.local(mut b, "hw_key")
+    let more = propagate(mut b, call_fn(mut b, d.more, [], [std.meta.read_arg(text), std.meta.inout_arg(at)]))
+    let none_left = std.meta.unit(mut b)
+
+    let steps: Vec<std.meta.Step> = [
+        .Let { name: "hw_open", ty: bool_ty, value: propagate(mut b, call_fn(mut b, d.open, [], [
+            std.meta.read_arg(text), std.meta.inout_arg(at), std.meta.inout_arg(reader), std.meta.read_arg(count),
+        ])) },
+        .Let { name: "hw_mark", ty: u64_ty, value: call_fn(mut b, d.mark, [], [std.meta.read_arg(reader)]) },
+    ]
+    for word in 0..(fields.len() + 63) / 64 {
+        steps.push(.Let { name: "hw_seen_$word", ty: u64_ty, value: std.meta.u64_lit(mut b, 0) })
+    }
+
+    let in_order: Vec<std.meta.Step> = []
+    let dispatch = propagate(mut b, call_fn(mut b, d.ignore, [], [
+        std.meta.read_arg(text), std.meta.inout_arg(at), std.meta.inout_arg(reader), std.meta.read_arg(key),
+    ]))
+    // Fields whose type has no cheap empty value wait in an `Option`.
+    let wrapped: Vec<bool> = []
+    for i in 0..fields.len() {
+        let f = fields[i].clone()
+        let empty = if f.defaulted { Option<std.meta.Expr>.None } else { empty_value(s, mut b, f.ty, d.option) }
+        wrapped.push(empty is .None)
+        let (ty, value) = match empty {
+            .Some(value) => (f.ty, value),
+            .None => (std.meta.push_ty(mut b, .Named { def: d.option, args: [f.ty] }), enum_unit_typed(mut b, d.option, f.ty, "None")),
+        }
+        steps.push(.Let { name: "hw_f_$i", ty, value })
+    }
+    for n in 0..fields.len() {
+        let i = fields.len() - 1 - n
+        let f = fields[i].clone()
+        let plain = is_plain(s, f.ty, 0)
+        let found = std.meta.local(mut b, "hw_f_$i")
+        let word = i / 64
+        let seen = std.meta.local(mut b, "hw_seen_$word")
+        let bit = std.meta.u64_lit(mut b, 1u64 << (i % 64))
+        let set_seen = assign_expr(mut b, seen, std.meta.bin(mut b, .BitOr, seen, bit))
+
+        let read_args: Vec<std.meta.CallArg> = [std.meta.read_arg(text), std.meta.inout_arg(at), std.meta.inout_arg(reader)]
+        let inline_read = propagate(mut b, std.meta.trait_call_typed(mut b, s.trait_def, "read_json", [f.ty], read_args))
+        let token = key_token(f.wire_name)
+        let taken: Vec<std.meta.Step> = []
+        if !plain {
+            let length = std.meta.u64_lit(mut b, token.len() - 3)
+            taken.push(.Do { expr: call_fn(mut b, d.at_last, [], [std.meta.read_arg(at), std.meta.inout_arg(reader), std.meta.read_arg(length)]) })
+        }
+        taken.push(.Do { expr: assign_expr(mut b, found, wrap(mut b, d.option, f.ty, wrapped[i], inline_read)) })
+        taken.push(.Do { expr: set_seen })
+        taken.push(.Do { expr: assign_expr(mut b, open, more) })
+        let here = std.meta.bin(mut b, .And, open, token_test(mut b, d, text, at, token))
+        in_order.push(.Do { expr: if_expr(mut b, here, std.meta.seq(mut b, taken, none_left), none_left) })
+
+        let looked_up: Vec<std.meta.Step> = []
+        let repeated = ne_expr(mut b, std.meta.bin(mut b, .BitAnd, seen, bit), std.meta.u64_lit(mut b, 0))
+        looked_up.push(.Do { expr: if_expr(mut b, repeated, give_up(mut b, d), none_left) })
+        if !plain {
+            looked_up.push(.Do { expr: call_fn(mut b, d.at_key, [], [std.meta.inout_arg(reader), std.meta.read_arg(key)]) })
+        }
+        let far_read = propagate(mut b, call_fn(mut b, d.member, [f.ty], read_args))
+        looked_up.push(.Do { expr: assign_expr(mut b, found, wrap(mut b, d.option, f.ty, wrapped[i], far_read)) })
+        looked_up.push(.Do { expr: set_seen })
+        let named = key_test(mut b, d, key, text, f.wire_name)
+        if f.alias != "" { named = or_expr(mut b, named, key_test(mut b, d, key, text, f.alias)) }
+        dispatch = if_expr(mut b, named, std.meta.seq(mut b, looked_up, none_left), dispatch)
+    }
+    // The loop above went backwards, to build the dispatch from its end.
+    in_order.reverse()
+    steps.append_move(move in_order)
+    let key_ty = std.meta.push_ty(mut b, .Named { def: d.key_ty, args: [] })
+    let next_key = propagate(mut b, call_fn(mut b, d.key, [], [std.meta.read_arg(text), std.meta.inout_arg(at)]))
+    let any_order = std.meta.seq(mut b, [
+        .Let { name: "hw_key", ty: key_ty, value: next_key },
+        .Do { expr: dispatch },
+        .Do { expr: assign_expr(mut b, open, more) },
+    ], none_left)
+    steps.push(.Do { expr: quote { while $open { $any_order } } })
+
+    for word in 0..(fields.len() + 63) / 64 {
+        let needed: u64 = 0
+        for i in word * 64..std.num.min(fields.len(), word * 64 + 64) {
+            if !fields[i].optional && !fields[i].defaulted { needed = needed | (1u64 << (i % 64)) }
+        }
+        if needed == 0 { continue }
+        let needed_lit = std.meta.u64_lit(mut b, needed)
+        let seen = std.meta.local(mut b, "hw_seen_$word")
+        let missing = ne_expr(mut b, std.meta.bin(mut b, .BitAnd, seen, needed_lit), needed_lit)
+        steps.push(.Do { expr: if_expr(mut b, missing, give_up(mut b, d), none_left) })
+    }
+    steps.push(.Do { expr: propagate(mut b, call_fn(mut b, d.close, [], [
+        std.meta.read_arg(text), std.meta.inout_arg(reader), std.meta.read_arg(mark), std.meta.read_arg(count),
+    ])) })
+
+    let inits: Vec<std.meta.FieldInit> = []
+    let defaulted: Vec<(str, str)> = []
+    for i in 0..fields.len() {
+        let name = fields[i].name.clone()
+        let found = std.meta.local(mut b, "hw_f_$i")
+        if fields[i].defaulted {
+            defaulted.push((name, "hw_f_$i"))
+        } else if wrapped[i] {
+            let absent = give_up(mut b, d)
+            inits.push(std.meta.FieldInit { name, value: unwrap(mut b, d.option, found, absent) })
+        } else {
+            inits.push(std.meta.FieldInit { name, value: move_expr(mut b, found) })
+        }
+    }
+    let built = std.meta.push_expr(mut b, .StructInit { ty: s.target, type_args: [], fields: inits })
+    std.meta.seq(mut b, steps, over_defaults(mut b, d.option, built, defaulted))
+}
+
+/// A value to hold the place of a field until its member comes, when its type has one that costs nothing.
+priv fn empty_value(s: std.meta.Schema, mut b: std.meta.Builder, ty: std.meta.Ty, option: std.meta.Def) -> Option<std.meta.Expr> {
+    if std.meta.instance_item(s, ty, "std.Option") is .Some(item) {
+        return .Some(enum_unit_typed(mut b, option, item, "None"))
+    }
+    if std.meta.instance_item(s, ty, "std.Vec") is .Some(_) {
+        return .Some(std.meta.push_expr(mut b, .List { items: [], clause: .None }))
+    }
+    match std.meta.ty_node(s, ty) {
+        .Str => .Some(std.meta.str_lit(mut b, "")),
+        .Bool => .Some(std.meta.bool_lit(mut b, false)),
+        .Scalar { kind } => if kind is .U64 {
+            .Some(std.meta.u64_lit(mut b, 0))
+        } else if kind is .I64 {
+            .Some(std.meta.push_expr(mut b, .LitI64 { value: 0 }))
+        } else {
+            .None
+        },
+        _ => .None,
+    }
+}
+
+priv fn wrap(mut b: std.meta.Builder, option: std.meta.Def, ty: std.meta.Ty, wrapped: bool, value: std.meta.Expr) -> std.meta.Expr {
+    if !wrapped { return value }
+    enum_fields(mut b, option, [ty], "Some", [std.meta.FieldInit { name: "value", value }])
+}
+
+priv fn unwrap(mut b: std.meta.Builder, option: std.meta.Def, found: std.meta.Expr, absent: std.meta.Expr) -> std.meta.Expr {
+    let some_pat = std.meta.push_pat(mut b, .Variant {
+        ty: option,
+        variant: "Some",
+        fields: [std.meta.PatField { name: "value", pat: std.meta.bind_pat(mut b, "hw_value") }],
+    })
+    let wild = std.meta.push_pat(mut b, .Wildcard)
+    std.meta.push_expr(mut b, .Match {
+        scrutinee: move_expr(mut b, found),
+        arms: [std.meta.arm(mut b, some_pat, std.meta.local(mut b, "hw_value")), std.meta.arm(mut b, wild, absent)],
+    })
+}
+
+/// Whether the text has `token` next, moving past it when it does.
+priv fn token_test(mut b: std.meta.Builder, d: ReadDefs, text: std.meta.Expr, at: std.meta.Expr, token: str) -> std.meta.Expr {
+    let bytes: [u8] = token
+    let length = bytes.len()
+    if length > 16 {
+        return call_fn(mut b, d.next_is, [], [
+            std.meta.read_arg(text), std.meta.inout_arg(at), std.meta.read_arg(std.meta.str_lit(mut b, token)),
+        ])
+    }
+    // The shortest token is `"a":`.
+    let half: u64 = if length > 8 { 8 } else { 4 }
+    call_fn(mut b, if length > 8 { d.next_is8 } else { d.next_is4 }, [], [
+        std.meta.read_arg(text), std.meta.inout_arg(at), std.meta.read_arg(std.meta.u64_lit(mut b, length)),
+        std.meta.read_arg(std.meta.uint_lit(mut b, little_endian(bytes, 0, half))),
+        std.meta.read_arg(std.meta.uint_lit(mut b, little_endian(bytes, length - half, half))),
+    ])
+}
+
+priv fn little_endian(bytes: [u8], from: u64, count: u64) -> u64 {
+    let out: u64 = 0
+    for i in 0..count { out = out | (bytes[from + i].to_u64() << (8 * i)) }
+    out
+}
+
+priv fn key_test(mut b: std.meta.Builder, d: ReadDefs, key: std.meta.Expr, text: std.meta.Expr, name: str) -> std.meta.Expr {
+    call_fn(mut b, d.key_is, [], [std.meta.read_arg(key), std.meta.read_arg(text), std.meta.read_arg(std.meta.str_lit(mut b, name))])
+}

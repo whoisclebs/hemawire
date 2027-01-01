@@ -14,4 +14,18 @@ impl<T: Model> Model for Option<T> {
         if value is .Null { return .None }
         .Some(from_value<T>(value, ctx)?)
     }
+
+    @inline
+    fn write_json(x: Self, mut writer: JsonWriter) fails { Undecided } {
+        match x {
+            .Some(inner) => Model.write_json(inner, mut writer)?,
+            .None => writer.out.push_bytes("null"),
+        }
+    }
+
+    @inline
+    fn read_json(text: [u8], mut at: u64, mut reader: JsonReader) -> Option<T> fails { Undecided } {
+        if next_is_null(text, mut at) { return .None }
+        .Some(Model.read_json(text, mut at, mut reader)?)
+    }
 }

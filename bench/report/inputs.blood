@@ -1,0 +1,38 @@
+/// The inputs, all from the X1 generator with its default seed. `run.sh` copies `bench/datasets/generate.blood` into
+/// this package (a program with its own `main` cannot be a dependency), and verify.blood compares the result byte for
+/// byte with the files that generator writes.
+namespace hemawire_report
+
+pub fn tree(shape: Shape, rows: u64) -> std.json.Value {
+    value(shape, rows, SEED)
+}
+
+pub fn json_text(shape: Shape, rows: u64) -> str {
+    std.json.encode(tree(shape, rows))
+}
+
+pub fn toon_text(shape: Shape, rows: u64) -> str {
+    let data = try dataset(shape, rows, SEED)
+    let .Ok(set) = data else { assert false; return "" }
+    set.toon
+}
+
+/// What a caller of `toon.encode` has to build from a `std.json.Value` to keep every digit: numbers as raw text.
+pub fn writer_tree(value: std.json.Value) -> toon.Value fails { toon.CommentLine } {
+    match value {
+        .Null => .Null
+        .Bool(on) => .Bool(on)
+        .Str(s) => .Text(s.clone())
+        .Number(n) => toon.raw_string(n.text)?
+        .List(items) => {
+            let out: Vec<toon.Value> = []
+            for i in 0..std.buf.len(items) { out.push(writer_tree(std.buf.get(items, i))?) }
+            .Array(out)
+        }
+        .Object { keys, values } => {
+            let out: Map<str, toon.Value> = Map.new()
+            for i in 0..keys.len() { out.insert(keys[i].clone(), writer_tree(values[i])?) }
+            .Object(out)
+        }
+    }
+}

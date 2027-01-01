@@ -192,3 +192,14 @@ test "non-finite numbers are written as null when the call asks for it" {
     let .Err(err) = refused else { assert false; return }
     assert err.kind == .Range && err.context.path() == "$$.list[0]"
 }
+
+test "typed decode reports max_members limit without position before earlier duplicate key" {
+    let input = r#"[{"a":1,"a":2},{"k1":1,"k2":2,"k3":3}]"#
+    let .Some(limit_err) = typed_error(input, .{ limits: .{ max_members: 2 } }) else { assert false; return }
+    assert limit_err.kind == .Limit && limit_err.context.path() == "$$[1]"
+    assert limit_err.context.position == .None
+
+    let .Some(dup_err) = typed_error("[{\"a\":1,\"a\":2}]", .{ limits: .{ max_members: 2 } }) else { assert false; return }
+    assert dup_err.kind == .DuplicateKey && dup_err.context.path() == "$$[0].a"
+    assert dup_err.context.position == .Some(hemawire.Position { line: 1, column: 9 })
+}

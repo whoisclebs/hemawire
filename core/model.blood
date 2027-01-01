@@ -7,10 +7,32 @@ namespace hemawire
 @deriver(hemawire.derive, attrs: hemawire.Attrs,
     uses: [hemawire.required, hemawire.optional, hemawire.required_aliased, hemawire.optional_aliased,
         hemawire.present, hemawire.deny_unknown, hemawire.object, hemawire.object_omitting,
-        hemawire.Context.field, std.Option, hemawire.variant_text, hemawire.variant_index])
+        hemawire.Context.field, std.Option, hemawire.variant_text, hemawire.variant_index,
+        hemawire.from_value, hemawire.Context, hemawire.Error, hemawire.ErrorKind,
+        hemawire.UnknownFields, hemawire.DuplicateKeys, hemawire.Segment,
+        std.buf.new, std.buf.push, std.buf.len, std.Vec.len, std.json.Value,
+        hemawire.Undecided, hemawire.JsonKey, hemawire.JsonKey.is,
+        hemawire.JsonWriter.open, hemawire.JsonWriter.close, hemawire.JsonWriter.raw, hemawire.JsonWriter.raw_member,
+        hemawire.JsonWriter.at_last,
+        hemawire.JsonReader.open, hemawire.JsonReader.more, hemawire.JsonReader.close, hemawire.JsonReader.mark,
+        hemawire.JsonReader.next_is, hemawire.JsonReader.next_is4, hemawire.JsonReader.next_is8,
+        hemawire.JsonReader.word, hemawire.JsonReader.key, hemawire.JsonReader.member, hemawire.JsonReader.ignore,
+        hemawire.JsonReader.at_last, hemawire.JsonReader.at_key])
 pub trait Model {
     fn to_value(x: Self, ctx: Context) -> std.json.Value from {} fails { Error }
     fn from_value(value: std.json.Value, ctx: Context) -> Self from {} fails { Error }
+
+    /// The JSON text of `to_value`, without building the tree. Leave it out of a manual impl: the default writes this
+    /// value through `to_value`. An override has to write the same bytes, or give up with `Undecided`.
+    fn write_json(x: Self, mut writer: JsonWriter) from {} fails { Undecided } {
+        JsonWriter.through_value<Self>(x, mut writer)?
+    }
+
+    /// The same for reading: what `from_value` gives for the value at `at`, moving `at` past it. Leave it out of a
+    /// manual impl.
+    fn read_json(text: [u8], mut at: u64, mut reader: JsonReader) -> Self from {} fails { Undecided } {
+        JsonReader.through_value<Self>(text, mut at, mut reader)?
+    }
 }
 
 pub fn to_value<T: Model>(x: T, ctx: Context) -> std.json.Value from {} fails { Error } {
@@ -41,22 +63,49 @@ impl Model for u64 {
         let .Number(raw) = value else {
             fail Error { kind: .Type, context: ctx.clone(), expected: "u64", found: type_name(value) }
         }
-        if !valid_number(raw) {
+        let bytes: [u8] = raw.text
+        let len = bytes.len()
+        if len == 1 && bytes[0] == '0' { return 0u64 }
+        if len > 0 && bytes[0] >= '1' && bytes[0] <= '9' {
+            let acc: u64 = (bytes[0] - '0').to_u64()
+            let i: u64 = 1
+            let overflow = false
+            while i < len {
+                let c = bytes[i]
+                if c < '0' || c > '9' { break }
+                let d = (c - '0').to_u64()
+                if acc > (std.u64.MAX - d) / 10u64 {
+                    overflow = true
+                } else {
+                    acc = acc * 10u64 + d
+                }
+                i += 1
+            }
+            if i == len && !overflow { return acc }
+        }
+        if !valid_number_text(raw.text) {
             fail Error { kind: .Syntax, context: ctx.clone(), expected: "number", found: "invalid token" }
         }
-        if raw.text.contains(".") || raw.text.contains("e") || raw.text.contains("E") {
+        if has_frac_or_exp(bytes) {
             fail Error { kind: .Type, context: ctx.clone(), expected: "u64", found: "number" }
         }
-        if value.as_u64() is .Some(n) { return n }
         fail Error { kind: .Range, context: ctx.clone(), expected: "u64", found: "integer" }
+    }
+
+    @inline
+    fn write_json(x: Self, mut writer: JsonWriter) fails { Undecided } {
+        writer.out.push_u64(x)
+    }
+
+    // The standard reader takes the same tokens as `from_value`: no sign, fraction, exponent or leading zero.
+    @inline(always)
+    fn read_json(text: [u8], mut at: u64, mut _reader: JsonReader) -> u64 fails { Undecided } {
+        try { std.Json.from_json(text, mut at)? } catch { std.json.Bad { .. } => fail Undecided {} }
     }
 }
 
-/// Find the only member called `name`. A last-key-wins lookup would mask repeated assignments.
-priv fn member(value: std.json.Value, name: str, ctx: Context) -> Option<std.json.Value> from {} fails { Error } {
-    let .Object { keys, values } = value else {
-        fail Error { kind: .Type, context: ctx.clone(), expected: "object", found: type_name(value) }
-    }
+/// Find the index of the only member called `name`. A last-key-wins lookup would mask repeated assignments.
+priv fn member_index(keys: buf<str>, values: buf<std.json.Value>, name: str, ctx: Context) -> Option<u64> from {} fails { Error } {
     if keys.len() != values.len() {
         fail Error { kind: .Syntax, context: ctx.clone(), expected: "paired keys and values", found: "malformed object" }
     }
@@ -72,33 +121,37 @@ priv fn member(value: std.json.Value, name: str, ctx: Context) -> Option<std.jso
             found = .Some(i)
         }
     }
-    let .Some(i) = found else { return .None }
-    .Some(values[i].clone())
+    found
 }
 
 /// Decode one required property. An explicit `null` is decoded by `T`.
 pub fn required<T: Model>(value: std.json.Value, name: str, ctx: Context) -> T from {} fails { Error } {
-    let found = member(value, name, ctx)?
-    let child = ctx.field(name)
-    let .Some(node) = found else {
-        fail Error { kind: .Missing, context: child, expected: "required field", found: "absent" }
+    let .Object { keys, values } = value else {
+        fail Error { kind: .Type, context: ctx.clone(), expected: "object", found: type_name(value) }
     }
-    from_value<T>(node, child)?
+    let .Some(i) = member_index(keys, values, name, ctx)? else {
+        fail Error { kind: .Missing, context: ctx.field(name), expected: "required field", found: "absent" }
+    }
+    decode_field<T>(values[i], name, ctx)?
 }
 
 /// Decode a property that may be missing or `null`. Both give `None`.
 pub fn optional<T: Model>(value: std.json.Value, name: str, ctx: Context) -> Option<T> from {} fails { Error } {
-    let found = member(value, name, ctx)?
-    let .Some(node) = found else { return .None }
-    if node is .Null { return .None }
-    .Some(from_value<T>(node, ctx.field(name))?)
+    let .Object { keys, values } = value else {
+        fail Error { kind: .Type, context: ctx.clone(), expected: "object", found: type_name(value) }
+    }
+    let .Some(i) = member_index(keys, values, name, ctx)? else { return .None }
+    if values[i] is .Null { return .None }
+    .Some(decode_field<T>(values[i], name, ctx)?)
 }
 
 /// Decode a property with a default. Only a missing key uses `fallback`.
 pub fn or_default<T: Model>(value: std.json.Value, name: str, move fallback: T, ctx: Context) -> T from { fallback } fails { Error } {
-    let found = member(value, name, ctx)?
-    let .Some(node) = found else { return fallback }
-    from_value<T>(node, ctx.field(name))?
+    let .Object { keys, values } = value else {
+        fail Error { kind: .Type, context: ctx.clone(), expected: "object", found: type_name(value) }
+    }
+    let .Some(i) = member_index(keys, values, name, ctx)? else { return fallback }
+    decode_field<T>(values[i], name, ctx)?
 }
 
 /// Refuse a value that is not an object, then the first member that is not in `names`, unless

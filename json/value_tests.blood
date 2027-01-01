@@ -148,3 +148,14 @@ test "indented output covers the deepest tree and keeps the write checks" {
     }
     assert refused
 }
+
+test "surrogate fast scan handles escaped backslashes, uppercase escapes and valid pairs" {
+    assert decode_value(r#""\\ud800""#)? == std.json.Value.Str(r#"\ud800"#)
+    let .Some(err) = read_error(r#""\\\ud800""#, .{}) else { assert false; return }
+    assert err.kind == .Syntax && err.expected == "a valid string"
+    let .Some(upper) = read_error(r#""\uD800""#, .{}) else { assert false; return }
+    assert upper.kind == .Syntax && upper.expected == "a valid string"
+    let .Some(low_upper) = read_error(r#""\uDF00""#, .{}) else { assert false; return }
+    assert low_upper.kind == .Syntax && low_upper.expected == "a valid string"
+    assert decode_value(r#""\uD83D\uDE00""#)? == std.json.Value.Str("😀")
+}

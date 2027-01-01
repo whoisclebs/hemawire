@@ -18,6 +18,7 @@ All three library manifests declare `caps: []`. The example requests only filesy
 For a JSON-only application, Blood already provides `@derive(std.Json)` and a strict parser. HemaWire uses its dynamic `std.json.Value` as the common representation. It keeps ordered object members, including repetitions, and stores numbers as `std.json.Number.text`. A future TOON parser can build these nodes directly.
 
 - `hemawire.from_value<T>(value, ctx)` calls the model's reader. `hemawire.to_value(x, ctx)` calls its writer. Both operations are pure and can fail with `hemawire.Error`.
+- The typed JSON `decode` and `encode` skip the tree for derived models and the library's own. They read the text into the value, or write the value as text, and fall back to the tree for errors, for repeated keys that the options resolve and for manual models. The results and errors are the same. See [the contract](architecture/contracts.md).
 - `hemawire.required<T>(object, name, ctx)` checks the requested property before reading it. `Value.get` alone would select the last match. The helper ignores unrelated fields. See [the ID projection](../examples/reference.blood).
 - `Context` carries a format, separate field and index segments, and an optional one-based line and byte column. An index starts at zero. Navigation clears old coordinates. A reader should attach the new coordinates only when known.
 - `error.context.path()` distinguishes a literal key `$["a.b"]` from nested keys `$.a.b`. Errors contain categories and type information. Avoid logging the original input.

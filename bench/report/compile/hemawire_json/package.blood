@@ -1,0 +1,6 @@
+Package {
+    name: "build_hemawire_json"
+    entry: "build_hemawire_json.main"
+    caps: [.Stdio]
+    deps: [Dep { name: "hemawire" }, Dep { name: "hemawire_json" }]
+}
