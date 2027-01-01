@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  foundation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the pull request title or commit subject
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            ci/commit-title.sh "$PR_TITLE"
+          else
+            ci/commit-title.sh "$(git log -1 --format=%s)"
+          fi
+      - name: Install native and WebAssembly link tools
+        run: sudo apt-get update && sudo apt-get install -y clang lld
+      - name: Install pinned Blood compiler
+        run: ci/install-blood.sh
+      - name: Check, lint, test, benchmark and run native and Wasm examples
+        run: ci/check.sh
+      - name: Test README against the core fetched from this commit
+        run: ci/consumer.sh
