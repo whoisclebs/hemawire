@@ -11,5 +11,7 @@ pub struct DecodeOptions {
 pub struct EncodeOptions {
     /// Spaces per nesting level. `0` writes compact JSON on one line. Above 256, 256 spaces are written.
     pub indent: u64 = 0
+    /// Read by the typed `encode`. A number in a `std.json.Value` is text and cannot be NaN or infinite.
+    pub non_finite: hemawire.NonFinite = .Reject
     pub limits: hemawire.Limits = hemawire.Limits {}
 }

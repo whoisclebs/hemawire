@@ -78,3 +78,16 @@ test "non finite floats fail in both directions" {
         assert err.kind == .Range && err.context.path() == "$$[3]"
     }
 }
+
+test "a non finite float is null only when the context asks for it" {
+    let ctx = Context { non_finite: .Null }
+    for n in [std.f64.INFINITY, std.f64.NEG_INFINITY, std.f64.NAN] {
+        assert to_value(n, ctx)? == .Null
+        // Children of the context keep the option.
+        assert to_value(n, ctx.field("a").index(0))? == .Null
+        assert to_value(Option.Some(n), ctx)? == .Null
+    }
+    assert to_value(1.5f64, ctx)? == std.json.Value.from_f64(1.5f64)
+    let .Err(err) = try from_value<f64>(.Null, ctx) else { assert false; return }
+    assert err.kind == .Type
+}

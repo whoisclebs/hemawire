@@ -126,3 +126,47 @@ test "a replaced object leaves no position behind" {
     // The missing field takes the position of its object, not of the field in the value that was replaced.
     assert error.context.position == .Some(hemawire.Position { line: 4, column: 1 })
 }
+
+struct Readings {
+    list: Vec<f64>
+    map: std.Map<str, f64>
+    maybe: Option<f64>
+}
+
+impl hemawire.Model for Readings {
+    fn to_value(x: Self, ctx: hemawire.Context) -> std.json.Value fails { hemawire.Error } {
+        hemawire.object(["list", "map", "maybe"], [
+            hemawire.to_value(x.list.clone(), ctx.field("list"))?,
+            hemawire.to_value(x.map.clone(), ctx.field("map"))?,
+            hemawire.to_value(x.maybe, ctx.field("maybe"))?,
+        ])
+    }
+
+    fn from_value(value: std.json.Value, ctx: hemawire.Context) -> Readings fails { hemawire.Error } {
+        Readings {
+            list: hemawire.required(value, "list", ctx)?,
+            map: hemawire.required(value, "map", ctx)?,
+            maybe: hemawire.required(value, "maybe", ctx)?,
+        }
+    }
+}
+
+priv fn readings() -> Readings {
+    let map = std.Map.new<str, f64>()
+    map.insert("x", std.f64.NEG_INFINITY)
+    Readings { list: [std.f64.NAN, 1.5, std.f64.INFINITY], map, maybe: .Some(std.f64.NAN) }
+}
+
+test "non-finite numbers are written as null when the call asks for it" {
+    let text = encode<Readings>(readings(), .{ non_finite: .Null })?
+    assert text == "list[3]: null,1.5,null\nmap:\n  x: null\nmaybe: null"
+    // `null` reads back into `Option<f64>` as `None`, and not into a plain `f64`.
+    assert decode<Option<f64>>(encode<f64>(std.f64.NAN, .{ non_finite: .Null })?)? is .None
+    let plain: std.Result<Readings, hemawire.Error> = try decode<Readings>(text)
+    let .Err(wrong) = plain else { assert false; return }
+    assert wrong.kind == .Type && wrong.context.path() == "$$.list[0]"
+
+    let refused: std.Result<str, hemawire.Error> = try encode<Readings>(readings())
+    let .Err(err) = refused else { assert false; return }
+    assert err.kind == .Range && err.context.path() == "$$.list[0]"
+}
