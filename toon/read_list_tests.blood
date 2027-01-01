@@ -1,0 +1,78 @@
+namespace hemawire_toon
+
+// TOON 4.4 sections 9 to 11 and 14: arrays, keyed tables, field groups and where their errors point. The suite in
+// qa/inventory covers which documents are accepted. These tests pin paths, positions and limits.
+
+priv fn failed(input: str, options: DecodeOptions) -> (hemawire.ErrorKind, str, u64, u64) {
+    let result = try decode_value(input, options)
+    let .Err(error) = result else { assert false; return (.Type, "", 0, 0) }
+    let .Some(at) = error.context.position else { return (error.kind, error.context.path(), 0, 0) }
+    (error.kind, error.context.path(), at.line, at.column)
+}
+
+priv fn encoded(input: str, options: DecodeOptions) -> str fails { hemawire.Error } {
+    decode_value(input, options)?.encode()
+}
+
+test "list items nest objects, arrays and tables at the depths of section 10" {
+    let input = "a[4]:\n  - b[2]{x,y{z}}:\n      1,2\n      3,4\n    c: 5\n  - [2]: 6,7\n  -\n  - d:\n      e: 8\n"
+    assert encoded(input, DecodeOptions {})? ==
+        "{\"a\":[{\"b\":[{\"x\":1,\"y\":{\"z\":2}},{\"x\":3,\"y\":{\"z\":4}}],\"c\":5},[6,7],{},{\"d\":{\"e\":8}}]}"
+}
+
+test "errors inside arrays carry the index, the field and the byte position" {
+    assert failed("a[1]:\n  - b: \"x", DecodeOptions {}) == (.Syntax, "$$.a[0].b", 2, 8)
+    assert failed("a[2]: 1,\"x", DecodeOptions {}) == (.Syntax, "$$.a[1]", 1, 9)
+    // Row widths are checked in both modes, and a missing cell names the leaf it should fill.
+    for strict in [true, false] {
+        let options = DecodeOptions { strict }
+        assert failed("t[1]{a,g{b,c}}:\n  1,2", options) == (.Syntax, "$$.t[0].g.c", 2, 6)
+        assert failed("t[1]{a,g{b,c}}:\n  1,2,3,4", options) == (.Syntax, "$$.t[0]", 2, 9)
+        assert failed("m[1:]{v}:\n  k:", options) == (.Syntax, "$$.m.k.v", 2, 5)
+        assert failed("m[1:]{v}:\n  k: 1\n  boom", options) == (.Syntax, "$$.m", 3, 3)
+    }
+}
+
+test "a count that does not match fails only in strict mode, at the header" {
+    for input in ["a: 1\nb[2]: x", "a: 1\nb[2]:\n  - x", "a: 1\nb[2:]{v}:\n  k: 1"] {
+        assert failed(input, DecodeOptions {}) == (.Syntax, "$$.b", 2, 1)
+        let lenient = try decode_value(input, DecodeOptions { strict: false })
+        assert lenient.is_ok()
+    }
+}
+
+test "duplicates among entry rows and inside a field group" {
+    assert failed("m[2:]{v}:\n  k: 1\n  k: 2", DecodeOptions {}) == (.DuplicateKey, "$$.m.k", 3, 3)
+    assert failed("t[1]{g{a,a}}:\n  1,2", DecodeOptions {}) == (.DuplicateKey, "$$.t.g.a", 1, 10)
+    assert encoded("t[1]{g{a,a},h}:\n  1,2,3", DecodeOptions { strict: false })? == "{\"t\":[{\"g\":{\"a\":2},\"h\":3}]}"
+}
+
+test "a blank line anywhere inside a span is refused at that line" {
+    let input = "a[2]:\n  - b:\n\n      c: 1\n  - 2"
+    assert failed(input, DecodeOptions {}) == (.Syntax, "$$.a[0].b", 3, 1)
+    assert encoded(input, DecodeOptions { strict: false })? == "{\"a\":[{\"b\":{\"c\":1}},2]}"
+}
+
+test "cells of groups and entries have positions under their paths" {
+    let document = read_located("m[1:]{a,g{b}}:\n  k: 1,2\nl[1]:\n  - x: [y]\n", DecodeOptions {})?
+    assert document.positions.get("$$.m.k")? == hemawire.Position { line: 2, column: 3 }
+    assert document.positions.get("$$.m.k.a")? == hemawire.Position { line: 2, column: 6 }
+    assert document.positions.get("$$.m.k.g")? == hemawire.Position { line: 2, column: 8 }
+    assert document.positions.get("$$.m.k.g.b")? == hemawire.Position { line: 2, column: 8 }
+    assert document.positions.get("$$.l[0]")? == hemawire.Position { line: 4, column: 5 }
+    assert document.positions.get("$$.l[0].x")? == hemawire.Position { line: 4, column: 8 }
+}
+
+test "depth and member limits hold for lists, field groups and entries" {
+    let shallow = DecodeOptions { limits: hemawire.Limits { max_depth: 2 } }
+    assert encoded("[1]:\n  - [1]: x", shallow)? == "[[\"x\"]]"
+    assert failed("[1]:\n  - [1]:\n    - [1]: x", shallow).0 == .Limit
+    assert failed("[1]{g{a}}:\n  1", shallow).0 == .Limit
+
+    // Field groups are refused by the header, before any row, so nesting them cannot exhaust the stack.
+    let deep = "[0]{${"a{".repeat(100_000)}b${"}".repeat(100_000)}}:"
+    assert failed(deep, DecodeOptions {}).0 == .Limit
+
+    let narrow = DecodeOptions { limits: hemawire.Limits { max_members: 1 } }
+    assert failed("m[2:]{v}:\n  a: 1\n  b: 2", narrow) == (.Limit, "$$.m", 3, 3)
+}

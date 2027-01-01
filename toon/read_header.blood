@@ -79,7 +79,10 @@ fn read_header(reader: Reader, line: Line, nesting: u64) -> Header fails { hemaw
     }
 
     let fields: Option<FieldList> = if bytes[at] == '{' {
-        let list = read_fields(reader, line, mut at, delimiter, nesting + 1)?
+        // A repeated field name is reported under the key that the header belongs to.
+        let owner: Vec<hemawire.Segment> = []
+        if key is .Some(named) { owner.push(.Field(key_at(reader, named, line.number)?)) }
+        let list = read_fields(reader, line, mut at, delimiter, nesting + 1, owner)?
         if at >= bytes.len() || bytes[at] != ':' {
             fail header_error(reader, line, at, ": after the field list", "other content")
         }
@@ -113,8 +116,8 @@ priv fn name_end(content: str, from: u64, delimiter: u8) -> u64 {
 }
 
 /// The field list whose `{` is at `at`, which is left after its `}`. Its objects are `nesting` containers deep.
-priv fn read_fields(reader: Reader, line: Line, mut at: u64, delimiter: u8, nesting: u64) -> FieldList
-    fails { hemawire.Error } {
+priv fn read_fields(reader: Reader, line: Line, mut at: u64, delimiter: u8, nesting: u64,
+    groups: Vec<hemawire.Segment>) -> FieldList fails { hemawire.Error } {
     let bytes: [u8] = line.content
     check_nesting(reader, nesting, line.number, line.column + at)?
     at += 1
@@ -145,7 +148,9 @@ priv fn read_fields(reader: Reader, line: Line, mut at: u64, delimiter: u8, nest
             if bytes[end - 1] == ' ' || bytes[end - 1] == '\t' {
                 fail header_error(reader, line, end - 1, "{ right after the field name", "whitespace")
             }
-            let inner = read_fields(reader, line, mut at, delimiter, nesting + 1)?
+            let inside = groups.clone()
+            inside.push(.Field(name.clone()))
+            let inner = read_fields(reader, line, mut at, delimiter, nesting + 1, inside)?
             while at < bytes.len() && bytes[at] == ' ' { at += 1 }
             .Some(inner)
         } else {
@@ -163,8 +168,9 @@ priv fn read_fields(reader: Reader, line: Line, mut at: u64, delimiter: u8, nest
         let slot = match known {
             .Some(found) => {
                 if reader.strict {
-                    fail reader_error(reader, .DuplicateKey, [.Field(name.clone())], line.number, field.column,
-                        "one field", "duplicate")
+                    let path = groups.clone()
+                    path.push(.Field(name.clone()))
+                    fail reader_error(reader, .DuplicateKey, path, line.number, field.column, "one field", "duplicate")
                 }
                 found
             },
