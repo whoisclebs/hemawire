@@ -25,7 +25,13 @@ ci/check.sh
 
 Use `blood test core` for a narrow loop. The property suite runs with `blood test --seeds 0:100`. If a property fails, run `blood test --replay TOKEN` with the printed token, then keep the reduced example as a regression. Filesystem tests need the native engine.
 
-`ci/consumer.sh` verifies the README from a new directory by fetching `core` at the current **committed** revision. Run it after committing changes. No GitHub token is required.
+`ci/consumer.sh` verifies the README from a new directory by fetching the three packages at the current **committed** revision. Run it after committing changes. No GitHub token is required.
+
+### Documentation
+
+Every runnable block needs a test. In the README, code goes in the `manifest` and `demo` blocks that `ci/consumer.sh` runs. `README.pt-BR.md` and `README.es.md` carry the same code blocks, and the script fails when they differ, so update all three together. The examples of the guide run with `docs/guide/run.sh`, and the applications in `examples/consumer/` with `examples/consumer/verify.sh HEAD`.
+
+A claim about compatibility links to the test or report that shows it. Do not claim a target, a conformance level or a saving that no test or measurement shows.
 
 ## Pull requests
 
