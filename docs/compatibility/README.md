@@ -46,8 +46,8 @@ deliberate exception (NaN and ±Infinity above), so HemaWire does not claim full
 | Target | What is tested |
 | --- | --- |
 | Linux x86-64 | Tests and the order example, in CI |
-| `wasm32-unknown` | Reading and writing one order ID through a manual model, with no host imports. Typed JSON and TOON calls are not tested |
-| Linux arm64, macOS Apple silicon | Untested |
+| `wasm32-unknown` | Typed JSON and TOON `decode` and `encode` of one order, and one order ID through a manual model, with no host imports |
+| Linux arm64, macOS Apple silicon | Package tests and the order samples, in CI |
 | Windows | Experimental in Blood, untested here |
 
 ## Limits

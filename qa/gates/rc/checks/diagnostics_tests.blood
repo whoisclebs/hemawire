@@ -1,0 +1,72 @@
+/// Gate A5: error quality of the typed calls, seen from outside the library. Every kind is reached, the
+/// report names the format, the path and, where known, the position, and no value of the document is in it.
+namespace rc_checks
+
+@derive(hemawire.Model)
+pub struct Row {
+    pub id: u64
+    pub note: str
+}
+
+priv fn json_report(input: str, limits: hemawire.Limits) -> str {
+    let read: std.Result<Vec<Row>, hemawire.Error> =
+        try hemawire_json.decode<Vec<Row>>(input, hemawire_json.DecodeOptions { limits })
+    match read {
+        .Ok(_) => "accepted",
+        .Err(error) => error.report(),
+    }
+}
+
+priv fn toon_report(input: str, limits: hemawire.Limits) -> str {
+    let read: std.Result<Vec<Row>, hemawire.Error> =
+        try hemawire_toon.decode<Vec<Row>>(input, hemawire_toon.DecodeOptions { limits })
+    match read {
+        .Ok(_) => "accepted",
+        .Err(error) => error.report(),
+    }
+}
+
+test "JSON reports" {
+    assert json_report(r#"[{"id":"s3cret","note":"a"}]"#, hemawire.Limits {}) ==
+        "json: Type at $$[0].id: expected u64, found str"
+    assert json_report(r#"[{"id":18446744073709551616,"note":"a"}]"#, hemawire.Limits {}) ==
+        "json: Range at $$[0].id: expected u64, found integer"
+    assert json_report(r#"[{"id":1}]"#, hemawire.Limits {}) ==
+        "json: Missing at $$[0].note: expected required field, found absent"
+    assert json_report(r#"[{"id":1,"note":"a","extra":"s3cret"}]"#, hemawire.Limits {}) ==
+        "json: Unknown at $$[0].extra: expected a declared field, found unknown field"
+    assert json_report(r#"[{"id":1,"id":2,"note":"a"}]"#, hemawire.Limits {}) ==
+        "json: DuplicateKey at $$[0].id: expected one field, found duplicate"
+    assert json_report(r#"[{"id":1,"note":"s3cret"#, hemawire.Limits {}) ==
+        "json: Syntax at $$ (line 1, column 17): expected a valid string, found end of input"
+    assert json_report(r#"[{"id":1,"note":"a"}]"#, hemawire.Limits { max_bytes: 4 }) ==
+        "json: Limit at $$: expected at most 4 bytes, found larger input"
+}
+
+test "TOON reports" {
+    assert toon_report("[1]{id,note}:\n  s3cret,a", hemawire.Limits {}) ==
+        "toon: Type at $$[0].id (line 2, column 3): expected u64, found str"
+    assert toon_report("[1]{id,note}:\n  18446744073709551616,a", hemawire.Limits {}) ==
+        "toon: Range at $$[0].id (line 2, column 3): expected u64, found integer"
+    assert toon_report("[1]{id}:\n  1", hemawire.Limits {}) ==
+        "toon: Missing at $$[0].note (line 2, column 3): expected required field, found absent"
+    assert toon_report("[1]{id,note,extra}:\n  1,a,s3cret", hemawire.Limits {}) ==
+        "toon: Unknown at $$[0].extra (line 2, column 7): expected a declared field, found unknown field"
+    assert toon_report("[1]:\n  - id: 1\n    id: 2\n    note: a", hemawire.Limits {}) ==
+        "toon: DuplicateKey at $$[0].id (line 3, column 5): expected one field, found duplicate"
+    assert toon_report("[2]{id,note}:\n  1,s3cret", hemawire.Limits {}) ==
+        "toon: Syntax at $$ (line 1, column 1): expected 2 rows, found 1 rows"
+    assert toon_report("[1]{id,note}:\n  1,a", hemawire.Limits { max_bytes: 4 }) ==
+        "toon: Limit at $$: expected at most 4 bytes, found larger input"
+}
+
+priv fn kept(duplicates: hemawire.DuplicateKeys) -> Vec<str> fails { hemawire.Error } {
+    let json = hemawire_json.decode<Vec<Row>>(r#"[{"id":1,"note":"a","note":"b"}]"#, .{ duplicates })?
+    let toon = hemawire_toon.decode<Vec<Row>>("[1]:\n  - id: 1\n    note: a\n    note: b", .{ duplicates })?
+    [json[0].note.clone(), toon[0].note.clone()]
+}
+
+test "the duplicate key option, from another package" {
+    assert kept(.KeepFirst)? == ["a", "a"]
+    assert kept(.KeepLast)? == ["b", "b"]
+}
