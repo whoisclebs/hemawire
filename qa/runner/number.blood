@@ -1,0 +1,77 @@
+namespace runner
+
+/// A JSON number token as sign, significant digits and power of ten, computed on
+/// the digits. `1`, `1.0` and `10e-1` agree, and no integer passes through `f64`.
+/// `None` when the exponent is too long to add up.
+pub fn canonical_number(text: str) -> Option<str> {
+    let bytes: [u8] = text
+    let negative = false
+    let digits = std.bytes.Bytes.new()
+    let fraction: i64 = 0
+    let exponent: i64 = 0
+    let exponent_digits: u64 = 0
+    let exponent_negative = false
+    let in_fraction = false
+    let in_exponent = false
+    for i in 0..bytes.len() {
+        let c = bytes[i]
+        if c == 'e' || c == 'E' { in_exponent = true }
+        else if c == '.' { in_fraction = true }
+        else if c == '+' { continue }
+        else if c == '-' {
+            if in_exponent { exponent_negative = true } else { negative = true }
+        } else if c >= '0' && c <= '9' {
+            if in_exponent {
+                exponent_digits = exponent_digits + 1
+                if exponent_digits > 9 { return .None }
+                exponent = exponent * 10 + (c - '0').to_i64()
+            } else {
+                // Leading zeros carry no value.
+                if !digits.is_empty() || c != '0' { digits.push_byte(c) }
+                if in_fraction { fraction = fraction + 1 }
+            }
+        }
+    }
+    let view = digits.view_of()
+    let end = view.len()
+    while end > 0 && view[end - 1] == '0' { end = end - 1 }
+    if end == 0 { return .Some("0") }
+    let power = if exponent_negative { 0 - exponent } else { exponent }
+    let power = power - fraction + (view.len() - end).to_i64()
+    let out = std.bytes.Bytes.new()
+    if negative { out.push_byte('-') }
+    out.push_bytes(view[0..end])
+    out.push_byte('e')
+    out.push_i64(power)
+    .Some(std.text.from_utf8_lossy(out.view_of().to_vec()))
+}
+
+/// Same data model: numbers by value, object members in the same order.
+pub fn same_value(a: std.json.Value, b: std.json.Value) -> bool {
+    match (a, b) {
+        (.Null, .Null) => true,
+        (.Bool(x), .Bool(y)) => x == y,
+        (.Str(x), .Str(y)) => x == y,
+        (.Number(x), .Number(y)) => {
+            match (canonical_number(x.text), canonical_number(y.text)) {
+                (.Some(left), .Some(right)) => left == right,
+                _ => x.text == y.text,
+            }
+        },
+        (.List(x), .List(y)) => {
+            if x.len() != y.len() { return false }
+            for i in 0..x.len() {
+                if !same_value(x[i], y[i]) { return false }
+            }
+            true
+        },
+        (.Object { keys: ka, values: va }, .Object { keys: kb, values: vb }) => {
+            if ka.len() != kb.len() { return false }
+            for i in 0..ka.len() {
+                if ka[i] != kb[i] || !same_value(va[i], vb[i]) { return false }
+            }
+            true
+        },
+        _ => false,
+    }
+}

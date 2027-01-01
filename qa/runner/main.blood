@@ -1,0 +1,100 @@
+namespace runner
+
+/// Exit codes: 0 no failed case, 1 at least one failed case, 2 the run could not start.
+struct Options {
+    format: str = ""
+    inventory: str = ""
+    corpus: str = ""
+    report: str = ""
+    work: str = "build/work"
+    adapter: Option<str> = .None
+    adapter_args: Vec<str> = []
+    timeout_ms: u64 = 5000
+    commit: str = "unknown"
+    blood: str = "unknown"
+}
+
+priv fn usage(problem: str) -> CorpusError {
+    CorpusError {
+        subject: "arguments",
+        problem: "$problem. Use --format toon|json --inventory FILE --corpus DIR [--report FILE] [--work DIR] [--adapter PROGRAM] [--adapter-arg ARG] [--timeout-ms N] [--commit SHA] [--blood VERSION]",
+    }
+}
+
+priv fn parse_options(args: Vec<str>) -> Options fails { CorpusError } {
+    let options = Options {}
+    let i: u64 = 0
+    while i < args.len() {
+        let name = args[i].clone()
+        if i + 1 >= args.len() { fail usage("$name needs a value") }
+        let value = args[i + 1].clone()
+        match name {
+            "--format" => { options.format = value },
+            "--inventory" => { options.inventory = value },
+            "--corpus" => { options.corpus = value },
+            "--report" => { options.report = value },
+            "--work" => { options.work = value },
+            "--adapter" => { options.adapter = .Some(value) },
+            "--adapter-arg" => { options.adapter_args.push(value) },
+            "--commit" => { options.commit = value },
+            "--blood" => { options.blood = value },
+            "--timeout-ms" => {
+                let parsed: Option<u64> = try std.num.parse_u64(value)
+                let .Some(ms) = parsed else { fail usage("--timeout-ms is not a number") }
+                options.timeout_ms = ms
+            },
+            _ => fail usage("unknown argument $name"),
+        }
+        i = i + 2
+    }
+    if options.inventory.is_empty() || options.corpus.is_empty() { fail usage("--inventory and --corpus are required") }
+    options
+}
+
+priv fn run(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { CorpusError, std.sys.IoError } {
+    let options = parse_options(args)?
+    let suite = match options.format {
+        "toon" => load_toon(options.inventory, options.corpus)?,
+        "json" => load_json(options.inventory, options.corpus)?,
+        _ => fail usage("--format must be toon or json"),
+    }
+    let results = if options.adapter is .Some(program) {
+        // A wrong path must stop the run, not fail every case.
+        if !std.sys.Fs.exists(program)? { fail usage("adapter $program does not exist") }
+        provide { Adapter.Command(program.clone(), options.adapter_args.clone(), options.timeout_ms) } {
+            evaluate(suite, options.work)?
+        }
+    } else {
+        provide { Adapter.Absent } { evaluate(suite, options.work)? }
+    }
+    let summary = report(suite, results, options.commit, options.blood)
+    if !options.report.is_empty() {
+        std.sys.write_text(options.report, std.json.encode(summary))?
+    }
+    for group in summary.directions {
+        let c = group.counts
+        std.sys.Stdio.write_out("${suite.format} ${group.direction}: ${c.passed} passed, ${c.failed} failed, ${c.pending} pending, ${c.informational} informational\n")?
+    }
+    for case in summary.cases {
+        if case.status == "failed" {
+            let reason = case.reason.clone() ?? ""
+            std.sys.Stdio.eprintln("FAILED ${case.id}: $reason")
+        }
+    }
+    if summary.totals.failed > 0 { 1 } else { 0 }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    try {
+        run(std.os.args())?
+    } catch {
+        CorpusError { subject, problem } => {
+            std.sys.Stdio.eprintln("runner: $subject: $problem")
+            2
+        },
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("runner: I/O error")
+            2
+        },
+    }
+}

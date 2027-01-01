@@ -1,0 +1,55 @@
+/// Primitive values and keys (TOON 4.4 section 7). Quoting and escaping belong to the pinned writer.
+namespace hemawire_toon
+
+/// One primitive as the writer takes it. A string stays a string, whatever it looks like.
+/// A number is handed over as text, so it never becomes an `f64`.
+fn to_scalar(value: std.json.Value, ctx: hemawire.Context) -> toon.Value fails { hemawire.Error } {
+    match value {
+        .Null => .Null
+        .Bool(on) => .Bool(on)
+        .Str(text) => .Text(text.clone())
+        .Number(n) => {
+            let text = number_text(n.text, ctx)?
+            // `raw_string` only refuses comment lines, which a checked number cannot be.
+            try { toon.raw_string(text)? } catch {
+                toon.CommentLine { .. } => fail syntax_error(ctx)
+            }
+        }
+        .List(_) => fail hemawire.Error { kind: .Type, context: ctx.clone(), expected: "primitive", found: "list" }
+        .Object { .. } => fail hemawire.Error {
+            kind: .Type, context: ctx.clone(), expected: "primitive", found: "object"
+        }
+    }
+}
+
+/// The TOON text of an integer token, digit for digit. Fractions and exponents wait for `canonical_number`.
+fn number_text(token: str, ctx: hemawire.Context) -> str fails { hemawire.Error } {
+    // Validate the JSON grammar first. The parser accepts outer whitespace, which a token does not have.
+    let parsed: Option<std.json.Number> = try std.json.decode<std.json.Number>(token)
+    let .Some(number) = parsed else { fail syntax_error(ctx) }
+    if number.text != token { fail syntax_error(ctx) }
+    if token.contains(".") || token.contains("e") || token.contains("E") {
+        fail hemawire.Error { kind: .Type, context: ctx.clone(), expected: "integer", found: "non-integer number" }
+    }
+    // TOON 4.4 section 2: negative zero is written as zero.
+    if token == "-0" { "0" } else { token.clone() }
+}
+
+priv fn syntax_error(ctx: hemawire.Context) -> hemawire.Error {
+    hemawire.Error { kind: .Syntax, context: ctx.clone(), expected: "number", found: "invalid token" }
+}
+
+/// A primitive on its own, with no trailing newline.
+fn emit_scalar(value: std.json.Value, options: EncodeOptions, ctx: hemawire.Context) -> str
+    fails { hemawire.Error } {
+    toon.encode(to_scalar(value, ctx)?, writer_options(options))
+}
+
+/// A key as it stands before its colon or in a field list.
+fn emit_key(key: str, options: EncodeOptions) -> str {
+    // The writer only exposes whole documents: write `key: null` and drop the value.
+    let entry: Map<str, toon.Value> = Map.new()
+    entry.insert(key.clone(), .Null)
+    let line = toon.encode(.Object(entry), writer_options(options))
+    line[..(line.len() - ": null".len())].clone()
+}

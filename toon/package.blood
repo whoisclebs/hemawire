@@ -2,5 +2,17 @@ Package {
     name: "hemawire_toon"
     version: "0.0.0" // x-release-please-version
     caps: []
-    deps: [Dep { name: "hemawire", source: .Path { path: "../core" } }]
+    deps: [
+        // By name, with no source, so that a fetched copy installs. The consumer declares `hemawire` too.
+        Dep { name: "hemawire" },
+        // The TOON writer (Apache-2.0). None of its types appears in a public signature.
+        Dep {
+            name: "toon"
+            source: .Git {
+                url: "https://github.com/davidbasilefilho/toon-blood.git"
+                rev: "eb945b8690ad6e22d0ce70709af8184fc415ddce"
+            }
+            caps: []
+        },
+    ]
 }

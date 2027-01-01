@@ -1,0 +1,86 @@
+namespace hemawire
+
+// The shared tree is `std.json.Value`, unwrapped. Numbers stay as their source token.
+
+/// Bounds on untrusted input. Adapters check `max_bytes` before reading.
+/// The defaults are choices, not measurements.
+@derive(Copy, Eq, Show)
+pub struct Limits {
+    /// Input size in bytes.
+    pub max_bytes: u64 = 16_777_216
+    /// Nested objects and lists. A scalar document has depth 0. Settings above 128 are refused.
+    pub max_depth: u64 = 128
+    /// Members of one object.
+    pub max_members: u64 = 10_000
+}
+
+/// Build an ordered object. `check_tree` rejects unpaired or repeated keys.
+pub fn object(keys: Vec<str>, values: Vec<std.json.Value>) -> std.json.Value {
+    // The node holds `std.buf` storage, which is not `std.Vec`.
+    let names = std.buf.new<str>()
+    for i in 0..keys.len() {
+        names.push(keys[i].clone())
+    }
+    let nodes = std.buf.new<std.json.Value>()
+    for i in 0..values.len() {
+        nodes.push(values[i].clone())
+    }
+    .Object { keys: names, values: nodes }
+}
+
+/// A token excludes outer whitespace. Hand-built nodes may hold anything.
+fn valid_number(raw: std.json.Number) -> bool {
+    let token: Option<std.json.Number> = try std.json.decode<std.json.Number>(raw.text)
+    token == .Some(raw.clone())
+}
+
+/// Check a tree before writing it. The standard writer silently turns an invalid number into
+/// `null` and drops unpaired keys. Does not check `max_bytes`.
+pub fn check_tree(value: std.json.Value, ctx: Context, limits: Limits) fails { Error } {
+    if limits.max_depth > 128 {
+        fail Error { kind: .Limit, context: ctx.clone(), expected: "max_depth of at most 128", found: "a larger setting" }
+    }
+    check_node(value, ctx, limits, 0)?
+}
+
+priv fn check_node(value: std.json.Value, ctx: Context, limits: Limits, depth: u64) fails { Error } {
+    match value {
+        .Number(raw) => {
+            if !valid_number(raw) {
+                fail Error { kind: .Syntax, context: ctx.clone(), expected: "number", found: "invalid token" }
+            }
+        },
+        .List(items) => {
+            check_depth(ctx, limits, depth)?
+            for i in 0..items.len() {
+                check_node(items[i], ctx.index(i), limits, depth + 1)?
+            }
+        },
+        .Object { keys, values } => {
+            check_depth(ctx, limits, depth)?
+            if keys.len() != values.len() {
+                fail Error { kind: .Syntax, context: ctx.clone(), expected: "paired keys and values", found: "malformed object" }
+            }
+            if keys.len() > limits.max_members {
+                fail Error { kind: .Limit, context: ctx.clone(), expected: "at most ${limits.max_members} members", found: "more members" }
+            }
+            let seen = std.Set.new<str>()
+            for i in 0..keys.len() {
+                let child = ctx.field(keys[i])
+                if !seen.insert(keys[i].clone()) {
+                    fail Error { kind: .DuplicateKey, context: child, expected: "one field", found: "duplicate" }
+                }
+                check_node(values[i], child, limits, depth + 1)?
+            }
+        },
+        .Null => {},
+        .Bool(_) => {},
+        .Str(_) => {},
+    }
+}
+
+priv fn check_depth(ctx: Context, limits: Limits, depth: u64) fails { Error } {
+    if depth >= limits.max_depth {
+        fail Error { kind: .Limit, context: ctx.clone(), expected: "at most ${limits.max_depth} nested containers", found: "deeper nesting" }
+    }
+}

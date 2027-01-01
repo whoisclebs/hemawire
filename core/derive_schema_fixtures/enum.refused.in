@@ -1,0 +1,4 @@
+namespace schema_consumer
+
+@derive(schema_probe.Probe)
+pub enum Invalid { One, Two }

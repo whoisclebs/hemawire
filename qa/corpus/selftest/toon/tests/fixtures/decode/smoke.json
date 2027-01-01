@@ -1,0 +1,9 @@
+{
+  "version": "4.4",
+  "category": "decode",
+  "description": "HemaWire self-test cases, not part of the TOON suite",
+  "tests": [
+    { "name": "keeps every digit", "input": "id: 9007199254740993", "expected": { "id": 9007199254740993 } },
+    { "name": "rejects a short list", "input": "[2]: 1", "shouldError": true, "options": { "strict": true } }
+  ]
+}

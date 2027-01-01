@@ -1,0 +1,6 @@
+namespace schema_consumer
+
+@derive(schema_probe.Probe)
+pub struct Invalid {
+    pub notes: Vec<Option<Option<str>>>
+}

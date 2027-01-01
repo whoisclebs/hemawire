@@ -1,8 +1,8 @@
 # Module contracts for 0.1.0
 
 Accepted in A1. The reasons are in [accepted.md](../decisions/accepted.md). A signature below is the interface other
-tasks may build against. Change it through the integrator, in the same PR that changes this file. Today `core/` has only
-`Model`, `to_value`, `from_value`, `required`, `Context`, `Segment`, `Position`, `Error`, five `ErrorKind`s and the `u64` impl.
+tasks may build against. Change it through the integrator, in the same PR that changes this file. Today `core/` has everything in
+the block below except the `@deriver` annotation (D2), `canonical_number` (C3) and every impl but `u64` (C2).
 
 ## Layers
 
@@ -49,7 +49,7 @@ pub struct Limits {
 // Helpers for derived and manual models
 pub fn required<T: Model>(value: std.json.Value, name: str, ctx: Context) -> T from {} fails { Error }
 pub fn optional<T: Model>(value: std.json.Value, name: str, ctx: Context) -> Option<T> from {} fails { Error }
-pub fn or_default<T: Model>(value: std.json.Value, name: str, fallback: T, ctx: Context) -> T from {} fails { Error }
+pub fn or_default<T: Model>(value: std.json.Value, name: str, move fallback: T, ctx: Context) -> T from { fallback } fails { Error }
 pub fn deny_unknown(value: std.json.Value, names: Vec<str>, ctx: Context) fails { Error }
 pub fn object(keys: Vec<str>, values: Vec<std.json.Value>) -> std.json.Value
 
@@ -67,6 +67,9 @@ Invariants:
 - `optional` returns `None` for a missing key and for `null`. `or_default` uses the fallback only for a missing key.
 - `deny_unknown` runs before the fields are read and does nothing under `UnknownFields.Ignore`. A manual projection
   that does not call it keeps ignoring extra keys.
+- Limits: `max_bytes` (16 MiB) is checked by adapters on input. `max_depth` counts nested objects and lists (a scalar
+  document is 0) and `max_members` counts the members of one object. `check_tree` applies the last two. Lists have no
+  length limit of their own.
 - `check_tree` fails on a number token that is not valid JSON (`Syntax`), unpaired keys and values (`Syntax`), a
   repeated key (`DuplicateKey`) and an exceeded limit (`Limit`). Adapters call it before writing.
 - Writing a non-finite `f64` fails with `Range`. It never becomes `null`.

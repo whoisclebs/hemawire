@@ -55,3 +55,81 @@ test "a malformed object cannot cause an out of bounds lookup" {
     let result = try required<u64>(bad, "id", .{})
     assert result is .Err(Error { kind: .Syntax, .. })
 }
+
+/// The control case: a one-field model written by hand against the public helpers.
+priv struct Ref { id: u64 }
+
+impl Model for Ref {
+    fn to_value(x: Self, ctx: Context) -> std.json.Value fails { Error } {
+        let keys = Vec.new<str>()
+        keys.push("id")
+        let values = Vec.new<std.json.Value>()
+        values.push(to_value(x.id, ctx.field("id"))?)
+        object(keys, values)
+    }
+
+    fn from_value(value: std.json.Value, ctx: Context) -> Ref fails { Error } {
+        let names = Vec.new<str>()
+        names.push("id")
+        deny_unknown(value, names, ctx)?
+        Ref { id: required<u64>(value, "id", ctx)? }
+    }
+}
+
+test "a one field manual model reads and writes" {
+    let text = r#"{"id":9007199254740993}"#
+    let ref = from_value<Ref>(std.json.Value.parse(text)?, .{})?
+    assert ref.id == 9007199254740993
+    assert to_value(ref, .{})?.encode() == text
+}
+
+test "a nested error keeps format, category, path and position" {
+    let cell = Context { format: .Toon }.field("orders").index(2)
+    let value = std.json.Value.parse(r#"{"id":"private-value"}"#)?
+    let .Err(err) = try from_value<Ref>(value, cell) else { assert false; return }
+    assert err.kind == .Type && err.context.format == .Toon
+    assert err.context.path() == "$$.orders[2].id"
+    assert err.context.position == .None
+    // The adapter fills the position in afterwards.
+    let located = Error {
+        kind: err.kind,
+        context: err.context.at(4, 7),
+        expected: err.expected.clone(),
+        found: err.found.clone(),
+    }
+    assert located.context.position == .Some(Position { line: 4, column: 7 })
+    assert located.context.path() == "$$.orders[2].id"
+    assert !"$located".contains("private-value")
+}
+
+test "unknown members are rejected unless ignored, at any depth" {
+    let value = std.json.Value.parse(r#"{"id":1,"a.b":"private-value","z":2}"#)?
+    let .Err(err) = try from_value<Ref>(value, Context {}.index(0)) else { assert false; return }
+    assert err.kind == .Unknown && err.context.path() == r#"$[0]["a.b"]"#
+    assert !"$err".contains("private-value")
+    let lax = Context { unknown: .Ignore }.field("orders").index(0)
+    assert from_value<Ref>(value, lax)?.id == 1
+    let .Err(scalar) = try deny_unknown(.Null, Vec.new<str>(), .{}) else { assert false; return }
+    assert scalar.kind == .Type
+}
+
+test "optional accepts a missing key and null, but not a bad value" {
+    assert optional<u64>(std.json.Value.parse("{}")?, "id", .{})? == .None
+    assert optional<u64>(std.json.Value.parse(r#"{"id":null}"#)?, "id", .{})? == .None
+    assert optional<u64>(std.json.Value.parse(r#"{"id":7}"#)?, "id", .{})? == .Some(7)
+    for raw in [r#"{"id":"7"}"#, r#"{"id":null,"id":null}"#, "[]"] {
+        let value = std.json.Value.parse(raw)?
+        assert (try optional<u64>(value, "id", .{})) is .Err(_)
+    }
+}
+
+test "a default replaces only a missing key" {
+    assert or_default<u64>(std.json.Value.parse("{}")?, "size", 20, .{})? == 20
+    assert or_default<u64>(std.json.Value.parse(r#"{"size":5}"#)?, "size", 20, .{})? == 5
+    let null_value = std.json.Value.parse(r#"{"size":null}"#)?
+    let result = try or_default<u64>(null_value, "size", 20, .{})
+    assert result is .Err(Error { kind: .Type, found: "null", .. })
+    let twice = std.json.Value.parse(r#"{"size":1,"size":1}"#)?
+    let repeated = try or_default<u64>(twice, "size", 20, .{})
+    assert repeated is .Err(Error { kind: .DuplicateKey, .. })
+}
