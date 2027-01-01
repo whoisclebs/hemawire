@@ -1,5 +1,5 @@
 /// The real codecs behind the fixture runner's protocol (qa/runner/README.md). TOON has no reader yet,
-/// and decimals wait for `canonical_number`, so those cases stay pending.
+/// so its decoding cases stay pending.
 namespace gate_adapter
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
@@ -36,6 +36,6 @@ priv fn encode(value: std.json.Value, indent: str, delimiter: str) -> u8 needs {
             std.sys.Stdio.write_out(out)?
             0
         }
-        .Err(err) => if err.found == "non-integer number" { 4 } else { 3 }
+        .Err(_) => 3,
     }
 }
