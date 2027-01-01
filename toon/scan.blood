@@ -20,7 +20,7 @@ struct Token {
     column: u64
 }
 
-priv fn syntax_error(ctx: hemawire.Context, line: u64, column: u64, expected: str, found: str) -> hemawire.Error {
+priv fn scan_error(ctx: hemawire.Context, line: u64, column: u64, expected: str, found: str) -> hemawire.Error {
     hemawire.Error {
         kind: .Syntax,
         context: ctx.at(line, column),
@@ -46,7 +46,7 @@ fn utf8_text(input: [u8]) -> str fails { hemawire.Error } {
                     start = i + 1
                 }
             }
-            fail syntax_error(toon_root(), line, bad.at - start + 1, "UTF-8", "ill-formed bytes")
+            fail scan_error(toon_root(), line, bad.at - start + 1, "UTF-8", "ill-formed bytes")
         },
     }
 }
@@ -55,7 +55,7 @@ fn utf8_text(input: [u8]) -> str fails { hemawire.Error } {
 /// lines. Then the indentation of each remaining line. A byte order mark is not counted in columns.
 fn prepare_lines(input: str, indent: u64, strict: bool) -> Vec<Line> fails { hemawire.Error } {
     if indent == 0 {
-        fail syntax_error(toon_root(), 1, 1, "indent of at least 1", "0")
+        fail scan_error(toon_root(), 1, 1, "indent of at least 1", "0")
     }
     let text = if input.starts_with("\u{FEFF}") { input[3..input.len()].clone() } else { input.clone() }
     let lines: Vec<Line> = []
@@ -83,10 +83,10 @@ fn prepare_lines(input: str, indent: u64, strict: bool) -> Vec<Line> fails { hem
         if !blank {
             if strict {
                 if tabs > 0 {
-                    fail syntax_error(toon_root(), number, spaces + 1, "spaces for indentation", "tab")
+                    fail scan_error(toon_root(), number, spaces + 1, "spaces for indentation", "tab")
                 }
                 if start % indent != 0 {
-                    fail syntax_error(toon_root(), number, 1, "indentation in multiples of $indent", "$start spaces")
+                    fail scan_error(toon_root(), number, 1, "indentation in multiples of $indent", "$start spaces")
                 }
             }
             depth = tabs + (start - tabs) / indent
@@ -175,11 +175,11 @@ fn unquote(quoted: Token, line: u64, ctx: hemawire.Context) -> str fails { hemaw
         let b = bytes[at]
         if b == '"' {
             if at + 1 != bytes.len() {
-                fail syntax_error(ctx, line, quoted.column + at + 1, "end of the quoted token", "more bytes")
+                fail scan_error(ctx, line, quoted.column + at + 1, "end of the quoted token", "more bytes")
             }
             match try out.to_str() {
                 .Ok(text) => { return text.clone() },
-                .Err(_) => fail syntax_error(ctx, line, quoted.column, "UTF-8", "ill-formed bytes"),
+                .Err(_) => fail scan_error(ctx, line, quoted.column, "UTF-8", "ill-formed bytes"),
             }
         }
         if b != '\\' {
@@ -200,20 +200,20 @@ fn unquote(quoted: Token, line: u64, ctx: hemawire.Context) -> str fails { hemaw
             for i in 0..4 {
                 let digit: Option<u32> = if at + i < bytes.len() { hex_value(bytes[at + i]) } else { .None }
                 let .Some(value) = digit else {
-                    fail syntax_error(ctx, line, column, "four hex digits", "invalid escape")
+                    fail scan_error(ctx, line, column, "four hex digits", "invalid escape")
                 }
                 code = code * 16 + value
             }
             if code >= 0xD800 && code <= 0xDFFF {
-                fail syntax_error(ctx, line, column, "a scalar value", "surrogate escape")
+                fail scan_error(ctx, line, column, "a scalar value", "surrogate escape")
             }
             push_bmp(mut out, code)
             at += 4
         } else {
-            fail syntax_error(ctx, line, column, "a TOON escape", "invalid escape")
+            fail scan_error(ctx, line, column, "a TOON escape", "invalid escape")
         }
     }
-    fail syntax_error(ctx, line, quoted.column, "closing quote", "unterminated string")
+    fail scan_error(ctx, line, quoted.column, "closing quote", "unterminated string")
 }
 
 /// A key or field name. An unquoted one is taken literally (section 7.4).

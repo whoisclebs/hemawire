@@ -1,0 +1,33 @@
+/// Options of the TOON reader, and the checks that come before any line is interpreted.
+namespace hemawire_toon
+
+@derive(Copy)
+pub struct DecodeOptions {
+    /// `false` applies only the recoveries of TOON 4.4 section 14.4.
+    pub strict: bool = true
+    /// Spaces per level of indentation. At least 1.
+    pub indent: u64 = 2
+    pub unknown: hemawire.UnknownFields = .Reject
+    pub limits: hemawire.Limits = hemawire.Limits {}
+}
+
+/// Checks the settings and the input size, then prepares the lines. The size is checked before the bytes are read.
+fn read_lines(input: [u8], options: DecodeOptions) -> Vec<Line> fails { hemawire.Error } {
+    if options.limits.max_depth > 128 {
+        fail hemawire.Error {
+            kind: .Limit,
+            context: toon_root(),
+            expected: "max_depth of at most 128",
+            found: "a larger setting",
+        }
+    }
+    if input.len() > options.limits.max_bytes {
+        fail hemawire.Error {
+            kind: .Limit,
+            context: toon_root(),
+            expected: "at most ${options.limits.max_bytes} bytes",
+            found: "more bytes",
+        }
+    }
+    prepare_lines(utf8_text(input)?, options.indent, options.strict)?
+}
