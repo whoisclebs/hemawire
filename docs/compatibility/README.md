@@ -26,7 +26,7 @@ conformance to JSON or TOON as a whole. The [guide](../guide/README.md) explains
 | NaN and ±Infinity | Refused with `Range` | Refused with `Range`. TOON 4.4 asks for `null`, a deliberate exception | [scalar tests](../../core/scalar_tests.blood) |
 | [Alias, default, skip and omitting `None`](../attributes.md) on derived fields | Tested | Tested through the shared models | [derive policy](../../qa/derive_policy/consumer/policy_tests.blood) |
 | [Enums without data](../attributes.md#enums-without-data) in derived models, with nested models and ordered maps | Tested | Tested | [derive diagnostics](../../qa/derive_diagnostics/consumer/shop_tests.blood) |
-| Converting between formats without a model | **Planned** as a demonstrated path ([#37](https://github.com/whoisclebs/hemawire/issues/37)) | **Planned** | |
+| [Converting between formats without a model](../../examples/convert/README.md) | Tested | Tested | [convert tests](../../examples/convert/convert_tests.blood), [round trips](../../qa/transcode/run.sh) |
 
 ## Conformance suites
 

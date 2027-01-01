@@ -1,0 +1,7 @@
+// A consumer application that converts documents without a declared model.
+Package {
+    name: "convert_demo"
+    entry: "convert_demo.main"
+    caps: [.Stdio]
+    deps: [Dep { name: "hemawire" }, Dep { name: "hemawire_json" }, Dep { name: "hemawire_toon" }]
+}

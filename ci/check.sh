@@ -17,6 +17,7 @@ qa/derive_diagnostics/run.sh
 blood run orders.main --frozen
 blood run orders_demo.main --frozen | diff - examples/orders/expected-output.txt
 blood run orders.smoke.main --frozen
+qa/transcode/run.sh
 blood bench --samples 5 --warmup-ms 50 --min-ms 50
 mkdir -p build
 blood build orders.smoke.main --target wasm32-unknown -o build/smoke.wasm --frozen

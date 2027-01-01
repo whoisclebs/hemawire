@@ -1,0 +1,22 @@
+namespace convert_demo
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, hemawire.Error } {
+    // The ID is 2^53 + 1, and the two rows list their keys in different orders.
+    let json = r#"{"store":"Recife","orders":[{"id":9007199254740993,"total":1.50},{"total":2,"id":42}]}"#
+    let toon = json_to_toon(json)?
+    let back = toon_to_json(toon)?
+    std.sys.Stdio.write_out("JSON\n$json\n")?
+    std.sys.Stdio.write_out("JSON -> TOON\n$toon\n")?
+    std.sys.Stdio.write_out("TOON -> JSON\n$back\n")?
+
+    // The value survives the round trip. The bytes do not: `1.50` returns as `1.5`.
+    let value = hemawire_json.decode_value(json)?
+    let returned = hemawire_json.decode_value(back)?
+    std.sys.Stdio.write_out("same bytes: ${json == back}\nsame value: ${equivalent(value, returned)}\n")?
+
+    // A repeated key would leave one of two totals behind, so nothing is converted.
+    let twice: std.Result<str, hemawire.Error> = try json_to_toon(r#"{"total":1,"total":2}"#)
+    if twice is .Err(error) {
+        std.sys.Stdio.write_out("repeated key: ${error.report()}\n")?
+    }
+}
