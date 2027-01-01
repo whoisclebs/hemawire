@@ -1,0 +1,23 @@
+namespace derive_catalog
+
+/// A nested model, derived in a package of its own.
+@derive(hemawire.Model)
+pub struct Line {
+    pub sku: Sku
+    pub quantity: u64
+}
+
+/// A custom identifier with a handwritten impl, used by derived structs.
+pub struct Sku {
+    pub code: str
+}
+
+impl hemawire.Model for Sku {
+    fn to_value(x: Self, ctx: hemawire.Context) -> std.json.Value fails { hemawire.Error } {
+        hemawire.to_value(x.code, ctx)?
+    }
+
+    fn from_value(value: std.json.Value, ctx: hemawire.Context) -> Sku fails { hemawire.Error } {
+        Sku { code: hemawire.from_value<str>(value, ctx)? }
+    }
+}

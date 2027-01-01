@@ -1,0 +1,5 @@
+Package {
+    name: "derive_consumer"
+    caps: []
+    deps: [Dep { name: "hemawire" }, Dep { name: "derive_catalog" }]
+}

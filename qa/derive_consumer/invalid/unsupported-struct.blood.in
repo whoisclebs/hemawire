@@ -1,0 +1,10 @@
+namespace derive_consumer
+
+pub struct Plain {
+    pub a: u64
+}
+
+@derive(hemawire.Model)
+pub struct Invalid {
+    pub plain: Plain
+}

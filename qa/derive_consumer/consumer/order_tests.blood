@@ -1,0 +1,68 @@
+namespace derive_consumer
+
+priv fn parse(source: str) -> std.json.Value fails { std.json.Bad } {
+    std.json.Value.parse_bytes(std.bytes.of_str(source).view_of())?
+}
+
+priv fn context() -> hemawire.Context {
+    hemawire.Context {}
+}
+
+priv const SOURCE: str = r#"{"id":18446744073709551615,"customerName":"João","lines":[{"sku":"A-1","quantity":9007199254740993}],"note":null}"#
+
+/// Read `source` as an `Order`, which has to fail, and return the error category and path.
+priv fn refusal(source: str, ctx: hemawire.Context) -> (hemawire.ErrorKind, str) fails { std.json.Bad } {
+    let value = parse(source)?
+    try {
+        let _ = hemawire.from_value<Order>(value, ctx)?
+        (.Syntax, "accepted")
+    } catch {
+        hemawire.Error { kind, context, .. } => (kind, context.path()),
+    }
+}
+
+test "from_value and to_value keep every digit, the renamed field and the order of members" {
+    let value = parse(SOURCE)?
+    let order = hemawire.from_value<Order>(value, context())?
+    assert order.id == 18446744073709551615
+    assert order.customer == "João"
+    assert order.lines[0].sku.code == "A-1"
+    assert order.lines[0].quantity == 9007199254740993
+    assert order.note == .None
+    assert std.json.encode(hemawire.to_value(order, context())?) == SOURCE
+}
+
+test "every supported field type makes a round trip" {
+    let source = r#"{"value":true,"ctx":-9223372036854775808,"x":0.5,"labels":{"b":2,"a":1},"nested":[["y",null]],"order":null}"#
+    let every = hemawire.from_value<Every>(parse(source)?, context())?
+    assert every.ctx == -9223372036854775807 - 1
+    assert std.json.encode(hemawire.to_value(every, context())?) == source
+}
+
+test "a recursive type makes a round trip" {
+    let source = r#"{"children":[{"children":[]}]}"#
+    let tree = hemawire.from_value<Tree>(parse(source)?, context())?
+    assert std.json.encode(hemawire.to_value(tree, context())?) == source
+}
+
+test "a missing optional field is None" {
+    let value = parse(r#"{"id":1,"customerName":"Ana","lines":[]}"#)?
+    let order = hemawire.from_value<Order>(value, context())?
+    assert order.note == .None
+}
+
+test "errors name the exact field" {
+    assert refusal(r#"{"id":1,"lines":[]}"#, context())? == (.Missing, "$$.customerName")
+    assert refusal(r#"{"id":1,"customerName":"Ana","lines":[{"sku":"A","quantity":-1}]}"#, context())? ==
+        (.Range, "$$.lines[0].quantity")
+    assert refusal(r#"{"id":1,"id":2,"customerName":"Ana","lines":[]}"#, context())? == (.DuplicateKey, "$$.id")
+    assert refusal("[]", context())? == (.Type, "$$")
+}
+
+test "undeclared fields are rejected unless the context ignores them" {
+    // `customer` is the declared name, but the external name is `customerName`.
+    let source = r#"{"id":1,"customerName":"Ana","lines":[],"customer":"Ana"}"#
+    assert refusal(source, context())? == (.Unknown, "$$.customer")
+    let order = hemawire.from_value<Order>(parse(source)?, hemawire.Context { unknown: .Ignore })?
+    assert order.customer == "Ana"
+}
