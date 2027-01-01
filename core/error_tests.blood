@@ -52,3 +52,10 @@ test "a position comes from the path or its nearest ancestor and never replaces 
     assert kept.context.position == .Some(Position { line: 9, column: 9 })
     assert type_error(context).locate(std.Map.new<str, Position>()).context.position == .None
 }
+
+test "a format outside the library reports its own name, also from a child context" {
+    let context = Context { format: .Named("lines") }.field("items").index(0)
+    assert context.format == .Named("lines")
+    let error = Error { kind: .Type, context, expected: "u64", found: "str" }
+    assert error.report() == "lines: Type at $$.items[0]: expected u64, found str"
+}
