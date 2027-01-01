@@ -31,16 +31,16 @@
 - **Errors with a path.** A `Range` error at `$[1].id` tells you the second order’s ID falls outside the range of a `u64`.
 - **Read just the fields you need.** The [`Reference` model](examples/reference.blood) takes only `id` from each order. It checks that the field appears exactly once, even when you skip `customer` and `total_cents`.
 
-> HemaWire is pre-1.0. Today you can use `@derive(hemawire.Model)` on structs with named fields, with [`rename`, `alias`, defaults, `omit_none` and `skip`](docs/attributes.md), or implement `hemawire.Model` by hand. Derived models reject undeclared fields by default. The [JSON](json/contract_tests.blood) and [TOON](toon/contract_tests.blood) packages contain contract tests. Typed `decode` and `encode` work for JSON and TOON ([orders example](examples/orders)). The TOON codec targets `toon-spec: 4.4`, with one exception: NaN and infinity fail instead of becoming `null` ([what is tested](docs/compatibility/README.md)).
+> HemaWire is pre-1.0 and has no release yet. `@derive(hemawire.Model)` works on structs with named fields, with [`rename`, `alias`, defaults, `omit_none` and `skip`](docs/attributes.md), and on [enums without data](docs/attributes.md#enums-without-data). You can also implement `hemawire.Model` by hand. Typed `decode` and `encode` work for JSON and TOON. The TOON codec targets `toon-spec: 4.4`, with one exception: NaN and infinity fail instead of becoming `null`, so HemaWire does not claim full TOON conformance ([what is tested](docs/compatibility/README.md)).
 
 <details>
 <summary>Compatibility with Blood 0.0.30</summary>
 
 | Target | What we’ve tested |
 | --- | --- |
-| Linux x86-64 | Native tests, order example and benchmark |
-| WebAssembly (`wasm32-unknown`) | [Read and write an order ID](examples/smoke.blood) with no host imports |
-| Linux arm64 and macOS Apple silicon | Untested |
+| Linux x86-64 | Tests, order example and benchmark, in CI |
+| WebAssembly (`wasm32-unknown`) | [Typed JSON and TOON of one order](qa/gates/rc/wasm/main.blood) and [one order ID](examples/smoke.blood), with no host imports |
+| Linux arm64 and macOS Apple silicon | [Package tests and order samples](.github/workflows/candidate.yml), in CI |
 | Windows | Experimental in Blood, untested here |
 
 Blood is pre-alpha. Its ownership checker has known limitations and its native cryptography and TLS are unaudited.
@@ -78,7 +78,7 @@ Blood’s `order.get("id")` returns `43`. HemaWire’s `required<u64>` reports `
 
 ## Use HemaWire in your project
 
-In an empty directory, save this as `package.blood`. Only the tests need filesystem access.
+In an empty directory, save this as `package.blood`. All three packages come from the same commit. If you use only one format, declare only its adapter.
 
 <!-- manifest -->
 ```blood
@@ -86,57 +86,126 @@ Package {
     name: "demo"
     toolchain: "0.0.30"
     caps: []
-    test_caps: [.Fs]
     deps: [
         Dep {
             name: "hemawire"
             source: .Git {
                 url: "https://github.com/whoisclebs/hemawire.git"
-                branch: "main"
+                rev: "0d32528c63d1abe0507319f18a009a32221d365d1a72242879f58d7bf283a364"
                 path: "core"
             }
-        }
+        },
+        Dep {
+            name: "hemawire_json"
+            source: .Git {
+                url: "https://github.com/whoisclebs/hemawire.git"
+                rev: "0d32528c63d1abe0507319f18a009a32221d365d1a72242879f58d7bf283a364"
+                path: "json"
+            }
+        },
+        Dep {
+            name: "hemawire_toon"
+            source: .Git {
+                url: "https://github.com/whoisclebs/hemawire.git"
+                rev: "0d32528c63d1abe0507319f18a009a32221d365d1a72242879f58d7bf283a364"
+                path: "toon"
+            }
+        },
     ]
 }
 ```
 
-Save the two tests below as `main.blood`. The first uses Blood’s in-memory filesystem. The second checks the error you get from the order with two IDs.
+Save this as `main.blood`. It converts two orders, reports a wrong field and shows the decode options.
 
 <!-- demo -->
 ```blood
 namespace demo
 
-test "keep every digit of the order ID" {
-    provide { std.sys.MemFs } {
-        let input = r#"{"id":9007199254740993,"customer":"Ana, Silva"}"#
-        std.sys.Fs.write("/order.json", std.bytes.of_str(input))?
-        let bytes = std.sys.Fs.read("/order.json")?
-        let order = std.json.Value.parse_bytes(bytes)?
-        let root = hemawire.Context { format: .Json }
-        let id = hemawire.required<u64>(order, "id", root)?
-        assert id == 9007199254740993
-        let encoded = hemawire.to_value(id, root.field("id"))?
-        assert encoded.encode() == "9007199254740993"
-    }
+@derive(hemawire.Model)
+pub struct Order {
+    pub id: u64
+    pub customer: str
+    pub total_cents: u64
 }
 
-test "reject a repeated order ID" {
+test "convert orders from JSON to a TOON table and back" {
+    let json = r#"[{"id":9007199254740993,"customer":"Ana, Silva","total_cents":1990},{"id":42,"customer":"João","total_cents":3500}]"#
+    let table = "[2]{id,customer,total_cents}:\n  9007199254740993,\"Ana, Silva\",1990\n  42,João,3500"
+
+    let orders = hemawire_json.decode<Vec<Order>>(json)?
+    assert hemawire_toon.encode<Vec<Order>>(orders)? == table
+
+    let back = hemawire_toon.decode<Vec<Order>>(table)?
+    assert hemawire_json.encode<Vec<Order>>(back)? == json
+}
+
+test "find the wrong field" {
+    let wrong = "[2]{id,customer,total_cents}:\n  9007199254740993,\"Ana, Silva\",1990\n  42,João,abc"
+    let result: std.Result<Vec<Order>, hemawire.Error> = try hemawire_toon.decode<Vec<Order>>(wrong)
+    assert result is .Err(err) && err.report() == "toon: Type at $$[1].total_cents (line 3, column 12): expected u64, found str"
+}
+
+test "choose what to do with unknown and repeated fields" {
+    let input = r#"{"id":42,"id":43,"customer":"João","total_cents":3500,"note":"gift"}"#
+    let refused: std.Result<Order, hemawire.Error> = try hemawire_json.decode<Order>(input)
+    assert refused is .Err(_)
+
+    let options = hemawire_json.DecodeOptions { unknown: .Ignore, duplicates: .KeepLast }
+    let order = hemawire_json.decode<Order>(input, options)?
+    assert order.id == 43
+}
+
+test "a repeated ID is an error by default" {
     let order = std.json.Value.parse(r#"{"id":42,"id":43}"#)?
     let root = hemawire.Context { format: .Json }
     assert order.get("id")?.as_u64() == .Some(43)
     let result = try hemawire.required<u64>(order, "id", root)
     assert result is .Err(err) && err.kind == .DuplicateKey && err.context.path() == r#"$.id"#
 }
+
+test "a missing, quoted or too large ID" {
+    let root = hemawire.Context { format: .Json }
+
+    let missing = std.json.Value.parse(r#"{}"#)?
+    let none = try hemawire.required<u64>(missing, "id", root)
+    assert none is .Err(err) && err.kind == .Missing
+
+    let quoted = std.json.Value.parse(r#"{"id":"042"}"#)?
+    let text = try hemawire.required<u64>(quoted, "id", root)
+    assert text is .Err(err) && err.kind == .Type
+
+    let large = std.json.Value.parse(r#"{"id":18446744073709551616}"#)?
+    let range = try hemawire.required<u64>(large, "id", root)
+    assert range is .Err(err) && err.kind == .Range
+}
 ```
 
-Fetch the dependency and run the tests.
+Fetch the dependencies and run the tests.
 
 ```sh
 blood pkg lock
 blood test
 ```
 
-Both tests should pass. Commit `package.lock` to keep using the same revision of `main` until the first release.
+All tests should pass. The [quickstart](docs/quickstart/README.md) builds the same flow as a program, and the [60-second demo](docs/demo/README.md) shows it on screen.
+
+## Choose what happens to unexpected input
+
+Each decode call takes its own options, in JSON and TOON.
+
+| Option | Default | Alternatives |
+| --- | --- | --- |
+| `unknown`, a field the model does not declare | `.Reject` | `.Ignore` |
+| `duplicates`, a field that appears twice | `.Reject` | `.KeepFirst`, `.KeepLast` |
+
+TOON also takes `strict` and `indent`. With `strict: false`, TOON keeps the last value of a repeated key even under `.Reject`. The [guide](docs/guide/README.md#repeated-and-unknown-keys) has the details.
+
+## Documentation
+
+- [Data rules and diagnostics](docs/guide/README.md): numbers, `null`, repeated keys and errors.
+- [Compatibility](docs/compatibility/README.md): what is tested, with links to the tests.
+- [Field attributes and enums](docs/attributes.md).
+- Examples: [convert without a model](examples/convert/README.md), [a type with its own rule](examples/custom_type/README.md), [a format of your own](examples/custom_format/README.md).
 
 ## Community
 
