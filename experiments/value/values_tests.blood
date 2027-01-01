@@ -1,0 +1,106 @@
+namespace value_experiment
+
+priv fn parse(text: str) -> std.json.Value fails { std.json.Bad } {
+    std.json.Value.parse(text)?
+}
+
+test "source order exposes both occurrences, including an escaped spelling" {
+    let value = parse(INPUT)?
+    let found = repeats(value)
+    assert found.len() == 1
+    assert found[0] == Repeat { key: "id", first: 0, again: 2 }
+    assert presence(value, "id") == .Repeated { first: 0, again: 2 }
+    assert presence(value, "name") == .Present(1)
+}
+
+test "lookups pick one occurrence and hide the other" {
+    let value = parse(INPUT)?
+    let last = value.get("id")?
+    assert last.encode() == "9007199254740995"
+    let .Some(first) = value.get_first_view("id") else { assert false; return }
+    let text: str = first.encode()
+    assert text == "9007199254740993"
+}
+
+test "9007199254740993 stays exact, while f64 would change it" {
+    let value = parse("9007199254740993")?
+    assert value.encode() == "9007199254740993"
+    let id = hemawire.from_value<u64>(value, .{})?
+    assert id == 9007199254740993
+    let written = hemawire.to_value(id, .{})?
+    assert written.encode() == "9007199254740993"
+    // Negative evidence: never route an integer through this accessor.
+    let .Some(rounded) = value.as_f64() else { assert false; return }
+    let neighbour = parse("9007199254740992")?
+    assert neighbour.as_f64() == .Some(rounded)
+}
+
+test "missing, null, default and duplicate stay distinct" {
+    let absent = parse("{}")?
+    let null = parse(r#"{"n":null}"#)?
+    let set = parse(r#"{"n":7}"#)?
+    let twice = parse(r#"{"n":null,"n":7}"#)?
+    let ctx = hemawire.Context { format: .Json }
+
+    assert optional<u64>(absent, "n", ctx)? == .None
+    assert optional<u64>(null, "n", ctx)? == .None
+    assert optional<u64>(set, "n", ctx)? == .Some(7)
+    assert (try optional<u64>(twice, "n", ctx)) is .Err(hemawire.Error { kind: .DuplicateKey, .. })
+
+    assert or_default<u64>(absent, "n", 3u64, ctx)? == 3
+    assert or_default<u64>(set, "n", 3u64, ctx)? == 7
+    assert (try or_default<u64>(null, "n", 3u64, ctx)) is .Err(hemawire.Error { kind: .Type, found: "null", .. })
+    assert (try or_default<u64>(twice, "n", 3u64, ctx)) is .Err(hemawire.Error { kind: .DuplicateKey, .. })
+
+    assert (try hemawire.required<u64>(absent, "n", ctx)) is .Err(hemawire.Error { kind: .Missing, .. })
+    assert (try optional<u64>(.Null, "n", ctx)) is .Err(hemawire.Error { kind: .Type, expected: "object", .. })
+}
+
+test "a hand-built invalid number is silently written as null" {
+    let forged: std.json.Value = .Number(std.json.Number { text: "1,2" })
+    assert forged.encode() == "null"
+    assert checked_number("1,2") == .None
+    assert checked_number(" 1") == .None
+    assert Lexeme.new("01") == .None
+    let .Some(ok) = Lexeme.new("1.10") else { assert false; return }
+    assert ok.text() == "1.10"
+    let value = ok.to_value()
+    assert value.encode() == "1.10"
+}
+
+test "a non-finite f64 becomes null without an error" {
+    let value = std.json.Value.from_f64(std.f64.INFINITY)
+    assert value.is_null()
+}
+
+test "numbers keep their spelling, so equality is textual" {
+    let value = parse("[1.0,1.00,-0,1e400,18446744073709551616]")?
+    assert value.encode() == "[1.0,1.00,-0,1e400,18446744073709551616]"
+    assert value.at(0)? != value.at(1)?
+    let huge = value.at(3)?
+    assert huge.as_f64() == .None
+    let over = value.at(4)?
+    assert over.as_u64() == .None
+}
+
+test "member order takes part in equality" {
+    assert parse(r#"{"a":1,"b":2}"#)? != parse(r#"{"b":2,"a":1}"#)?
+}
+
+test "the typed reader stops at 128 nested containers" {
+    let open = ""
+    let close = ""
+    for _ in 0..128 { open.push("["); close.push("]") }
+    assert (try std.json.Value.parse("$open$close")) is .Ok(_)
+    assert (try std.json.Value.parse("[$open$close]")) is .Err(_)
+}
+
+test "the signed accessor accepts -0 but no fraction or exponent" {
+    let zero = parse("-0")?
+    assert zero.as_i64() == .Some(0)
+    assert zero.as_u64() == .None
+    let fraction = parse("1.0")?
+    assert fraction.as_i64() == .None
+    let exponent = parse("1e2")?
+    assert exponent.as_i64() == .None
+}

@@ -1,0 +1,52 @@
+namespace value_experiment
+
+/// A later occurrence of a key, with both member positions in source order.
+@derive(Eq, Show)
+pub struct Repeat {
+    pub key: str
+    pub first: u64
+    pub again: u64
+}
+
+/// Every repeated member of one object, in source order. Nested objects are not visited.
+/// This pairwise scan is quadratic. A seeded map would need `std.sys.Random`, which a
+/// `caps: []` library cannot provide; docs/decisions/values.md records that limit.
+pub fn repeats(value: std.json.Value) -> Vec<Repeat> {
+    let found: Vec<Repeat> = []
+    let .Object { keys, values } = value else { return found }
+    for i in 0..std.num.min<u64>(keys.len(), values.len()) {
+        for first in 0..i {
+            if keys.get(first) == keys.get(i) {
+                found.push(Repeat { key: keys.get(i).clone(), first, again: i })
+                break
+            }
+        }
+    }
+    found
+}
+
+/// What one object says about one field, before any type conversion.
+@derive(Copy, Eq, Show)
+pub enum Presence {
+    Absent,
+    Null { at: u64 },
+    Present { at: u64 },
+    Repeated { first: u64, again: u64 },
+}
+
+pub fn presence(value: std.json.Value, name: str) -> Presence {
+    let .Object { keys, values } = value else { return .Absent }
+    let found: Presence = .Absent
+    for i in 0..std.num.min<u64>(keys.len(), values.len()) {
+        if keys.get(i) != name { continue }
+        match found {
+            .Absent => {
+                found = if values.get(i) is .Null { .Null(i) } else { .Present(i) }
+            },
+            .Null(first) => return .Repeated { first, again: i },
+            .Present(first) => return .Repeated { first, again: i },
+            .Repeated { .. } => (),
+        }
+    }
+    found
+}

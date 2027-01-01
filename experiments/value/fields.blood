@@ -1,0 +1,26 @@
+namespace value_experiment
+
+// Prototype of the proposed field rules, built on `hemawire.required`. It exists to
+// make the table in docs/decisions/values.md executable; C1 and D3 own the real API.
+
+/// `Option<T>` without a default: a missing key and `null` both give `.None`.
+pub fn optional<T: hemawire.Model>(value: std.json.Value, name: str, ctx: hemawire.Context)
+    -> Option<T> fails { hemawire.Error } {
+    if value is .Object { .. } {
+        match presence(value, name) {
+            .Absent => return .None,
+            .Null(_) => return .None,
+            .Present(_) | .Repeated { .. } => (),
+        }
+    }
+    // `required` reports the wrong container and the repeated key.
+    .Some(hemawire.required<T>(value, name, ctx)?)
+}
+
+/// A default applies only when the key is missing. An explicit `null` is still converted,
+/// and therefore rejected by a non-optional type.
+pub fn or_default<T: hemawire.Model>(value: std.json.Value, name: str, move fallback: T, ctx: hemawire.Context)
+    -> T fails { hemawire.Error } {
+    if value is .Object { .. } && presence(value, name) == .Absent { return fallback }
+    hemawire.required<T>(value, name, ctx)?
+}

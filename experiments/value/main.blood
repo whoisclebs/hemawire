@@ -1,0 +1,41 @@
+namespace value_experiment
+
+/// Two members named `id`: the second spells it with an escape.
+pub const INPUT: str = r#"{"id":9007199254740993,"name":"Ana","\u0069d":9007199254740995}"#
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, std.json.Bad, hemawire.Error } {
+    let value = std.json.Value.parse(INPUT)?
+    let .Object { keys, values } = value else { return }
+
+    // Source order, every occurrence, no `get`.
+    for i in 0..keys.len() {
+        let key: str = keys.get(i).clone()
+        let text: str = values.get(i).encode()
+        std.sys.Stdio.write_out("member $i: $key = $text\n")?
+    }
+    for r in repeats(value) {
+        std.sys.Stdio.write_out("repeated ${r.key}: members ${r.first} and ${r.again}\n")?
+    }
+
+    // The first occurrence goes lexeme -> u64 -> lexeme and is never an f64.
+    let id = hemawire.from_value<u64>(values.get(0).clone(), .{ format: .Json })?
+    let back = hemawire.to_value(id, .{ format: .Json })?
+    let written: str = back.encode()
+    std.sys.Stdio.write_out("id as u64: $id\nid written back: $written\n")?
+
+    // Field rules: a missing key, an explicit null and a default.
+    let object = std.json.Value.parse(r#"{"limit":null}"#)?
+    let ctx = hemawire.Context { format: .Json }
+    let limit = optional<u64>(object, "limit", ctx)?
+    let size = or_default<u64>(object, "size", 20u64, ctx)?
+    let absent: bool = limit == .None
+    std.sys.Stdio.write_out("null limit is None: $absent\nmissing size uses default: $size\n")?
+
+    // The encapsulated number keeps the same token.
+    if Lexeme.new(written) is .Some(lexeme) {
+        let wrapped = lexeme.to_value()
+        let text: str = wrapped.encode()
+        let token: str = lexeme.text()
+        std.sys.Stdio.write_out("wrapped: $token, encoded: $text\n")?
+    }
+}
