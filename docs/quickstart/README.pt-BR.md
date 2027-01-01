@@ -29,5 +29,5 @@ Para usar um só formato, veja [json-only](../../examples/consumer/json-only) ou
 [toon-only](../../examples/consumer/toon-only). O outro adaptador não é baixado.
 
 **Forma de instalação testada:** dependência Git fixada em um commit
-(`a8800a2ccfa6736b47ed3d3ccf07081bb09fc71828418b108ba7c6e13b926695`), a partir de um diretório novo, em Linux x86-64. Ainda não há release.
+(`42078f4c678e07b742a54c60c2604b3d5922103b5205b6e676e80f41384cb423`), a partir de um diretório novo, em Linux x86-64. Ainda não há release.
 Dependência por `branch` ou por caminho local para os adaptadores não foi testada aqui.
