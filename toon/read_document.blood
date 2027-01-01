@@ -1,0 +1,283 @@
+/// The TOON 4.4 reader: objects, and the forms of its fields. Tables are in `read_table.blood`.
+///
+/// Read so far: objects, primitive fields, `[]`, a single root primitive and flat tabular arrays. Inline and list
+/// arrays, keyed tables and nested field groups fail with `Syntax` until they are implemented. They are never read
+/// as something else.
+namespace hemawire_toon
+
+/// A document and where each of its values came from. `positions` is keyed by `hemawire.Context.path()`.
+struct Located {
+    value: std.json.Value
+    positions: std.Map<str, hemawire.Position>
+}
+
+/// The state of one read. `segments` is the path of the container being read, and `path` is its rendering.
+struct Reader {
+    lines: Vec<Line>
+    strict: bool
+    limits: hemawire.Limits
+    at: u64
+    segments: Vec<hemawire.Segment>
+    positions: std.Map<str, hemawire.Position>
+    path_bytes: u64
+}
+
+/// The members of one object, in the order of their first appearance.
+struct Members {
+    keys: Vec<str>
+    values: Vec<std.json.Value>
+    slots: std.Map<str, u64>
+}
+
+/// Paths repeat the keys above them, so their total size is bounded. Past it, no more positions are recorded and an
+/// error takes the position of the nearest ancestor that has one.
+priv fn path_budget() -> u64 { 67_108_864 }
+
+/// Reads one document from bytes, which must be UTF-8.
+pub fn decode_value_bytes(input: [u8], options: DecodeOptions = DecodeOptions {}) -> std.json.Value from {} fails { hemawire.Error } {
+    let document = read_located(input, options)?
+    document.value.clone()
+}
+
+/// `decode_value_bytes` for text. Numbers keep the digits of the source, and members keep its order.
+pub fn decode_value(input: str, options: DecodeOptions = DecodeOptions {}) -> std.json.Value from {} fails { hemawire.Error } {
+    let bytes: [u8] = input
+    decode_value_bytes(bytes, options)?
+}
+
+/// `decode_value_bytes` with the source position of each value.
+fn read_located(input: [u8], options: DecodeOptions) -> Located fails { hemawire.Error } {
+    let reader = Reader {
+        lines: read_lines(input, options)?,
+        strict: options.strict,
+        limits: options.limits,
+        at: 0,
+        segments: [],
+        positions: std.Map.new<str, hemawire.Position>(),
+        path_bytes: 0,
+    }
+    let value = read_root(mut reader)?
+    Located { value, positions: reader.positions.clone() }
+}
+
+/// An error at the container being read, followed by `tail`.
+fn reader_error(reader: Reader, kind: hemawire.ErrorKind, tail: Vec<hemawire.Segment>, line: u64, column: u64,
+    expected: str, found: str) -> hemawire.Error {
+    let segments = reader.segments.clone()
+    for part in tail { segments.push(part.clone()) }
+    let context = hemawire.Context { format: .Toon, segments }
+    hemawire.Error { kind, context: context.at(line, column), expected: expected.clone(), found: found.clone() }
+}
+
+/// Moves a token error, which `scan.blood` reports without a path, to the value it belongs to.
+fn placed(reader: Reader, error: hemawire.Error, tail: Vec<hemawire.Segment>) -> hemawire.Error {
+    let .Some(at) = error.context.position else { return error.clone() }
+    reader_error(reader, error.kind, tail, at.line, at.column, error.expected, error.found)
+}
+
+fn value_at(reader: Reader, value: Token, line: u64, tail: Vec<hemawire.Segment>) -> std.json.Value
+    fails { hemawire.Error } {
+    let read: std.Result<std.json.Value, hemawire.Error> =
+        try scalar(value, line, hemawire.Context { format: .Toon })
+    match read {
+        .Ok(found) => found.clone(),
+        .Err(error) => fail placed(reader, error, tail),
+    }
+}
+
+fn key_at(reader: Reader, key: Token, line: u64) -> str fails { hemawire.Error } {
+    let read: std.Result<str, hemawire.Error> = try key_text(key, line, hemawire.Context { format: .Toon })
+    match read {
+        .Ok(found) => found.clone(),
+        .Err(error) => fail placed(reader, error, []),
+    }
+}
+
+/// The part that a field adds to a path, as `hemawire.Context.path` writes it.
+fn field_suffix(name: str) -> str {
+    let root = hemawire.Context {}
+    let path = root.field(name).path()
+    path[1..path.len()].clone()
+}
+
+/// Records the position of the value at `prefix` followed by `suffix` and returns that path. Past the budget, or
+/// under a container that has no path, nothing is built: building it would cost as much as keeping it.
+fn record(mut reader: Reader, prefix: Option<str>, suffix: str, line: u64, column: u64) -> Option<str>
+    requires line > 0 && column > 0 {
+    let .Some(parent) = prefix else { return .None }
+    let size = parent.len() + suffix.len()
+    if reader.path_bytes + size > path_budget() { return .None }
+    reader.path_bytes += size
+    let path = "$parent$suffix"
+    reader.positions.insert(path.clone(), hemawire.Position { line, column })
+    .Some(path)
+}
+
+/// Leaves the scope that the last pushed segment opened.
+fn close_scope(mut reader: Reader) {
+    let popped: std.Result<hemawire.Segment, std.NotFound> = try reader.segments.pop()
+    assert popped.is_ok()
+}
+
+/// A container at `depth` counts against `max_depth`.
+fn check_nesting(reader: Reader, depth: u64, line: u64, column: u64) fails { hemawire.Error } {
+    if depth >= reader.limits.max_depth {
+        fail reader_error(reader, .Limit, [], line, column,
+            "at most ${reader.limits.max_depth} nested containers", "deeper nesting")
+    }
+}
+
+/// The index of the next line that is not blank, or `lines.len()`.
+fn next_line(reader: Reader) -> u64 {
+    let at = reader.at
+    while at < reader.lines.len() && reader.lines[at].blank { at += 1 }
+    at
+}
+
+fn new_members() -> Members {
+    Members { keys: [], values: [], slots: std.Map.new<str, u64>() }
+}
+
+fn slot_of(slots: std.Map<str, u64>, key: str) -> Option<u64> {
+    try { .Some(slots.get(key)?) } catch { std.NotFound { .. } => .None }
+}
+
+/// A repeated key fails in strict mode. Otherwise the last value wins in the place of the first (section 14.4).
+fn add_member(mut members: Members, reader: Reader, key: str, value: std.json.Value, line: u64, column: u64)
+    fails { hemawire.Error } {
+    let known: Option<u64> = slot_of(members.slots, key)
+    if known is .Some(slot) {
+        if reader.strict {
+            fail reader_error(reader, .DuplicateKey, [.Field(key.clone())], line, column, "one field", "duplicate")
+        }
+        members.values[slot] = value.clone()
+        return
+    }
+    if members.keys.len() >= reader.limits.max_members {
+        fail reader_error(reader, .Limit, [], line, column,
+            "at most ${reader.limits.max_members} members", "more members")
+    }
+    members.slots.insert(key.clone(), members.keys.len())
+    members.keys.push(key.clone())
+    members.values.push(value.clone())
+}
+
+/// The node holds `std.buf` storage, which is not `std.Vec`.
+fn object_node(keys: Vec<str>, values: Vec<std.json.Value>) -> std.json.Value {
+    let names = std.buf.new<str>()
+    let nodes = std.buf.new<std.json.Value>()
+    for i in 0..keys.len() {
+        names.push(keys[i].clone())
+        nodes.push(values[i].clone())
+    }
+    .Object { keys: names, values: nodes }
+}
+
+fn empty_list() -> std.json.Value {
+    .List(std.buf.new<std.json.Value>())
+}
+
+/// Root form discovery (section 5).
+fn read_root(mut reader: Reader) -> std.json.Value fails { hemawire.Error } {
+    let first = next_line(reader)
+    if first == reader.lines.len() {
+        check_nesting(reader, 0, 1, 1)?
+        return object_node([], [])
+    }
+    let line = reader.lines[first].clone()
+    if line.depth > 0 {
+        fail reader_error(reader, .Syntax, [], line.number, line.column, "no indentation", "an indented line")
+    }
+    let path = record(mut reader, .Some("$$"), "", line.number, line.column)
+    let header = line.content.starts_with("[") && opens_header(line.content)
+    if header || line.content == "[]" {
+        reader.at = first + 1
+        let value = if header {
+            read_root_table(mut reader, line, path)?
+        } else {
+            check_nesting(reader, 0, line.number, line.column)?
+            empty_list()
+        }
+        let after = next_line(reader)
+        if after < reader.lines.len() {
+            let extra = reader.lines[after].clone()
+            fail reader_error(reader, .Syntax, [], extra.number, extra.column, "end of document", "more lines")
+        }
+        return value
+    }
+    if find_unquoted(line.content, 0, ':') is .None {
+        reader.at = first + 1
+        if next_line(reader) == reader.lines.len() {
+            return value_at(reader, token(line, 0, line.content.len()), line.number, [])?
+        }
+        reader.at = first
+    }
+    read_object(mut reader, 0, 0, path, line.number, line.column)?
+}
+
+/// Whether an unquoted `[` comes before the first unquoted colon (section 5.2).
+fn opens_header(content: str) -> bool {
+    let .Some(bracket) = find_unquoted(content, 0, '[') else { return false }
+    let .Some(colon) = find_unquoted(content, 0, ':') else { return false }
+    bracket < colon
+}
+
+/// The fields at `depth`, which is `nesting` containers deep. It ends at the first shallower line. The position is
+/// the one that a limit on the object itself reports.
+fn read_object(mut reader: Reader, depth: u64, nesting: u64, path: Option<str>, line: u64, column: u64)
+    -> std.json.Value fails { hemawire.Error } {
+    check_nesting(reader, nesting, line, column)?
+    let members = new_members()
+    while true {
+        let at = next_line(reader)
+        if at == reader.lines.len() { break }
+        let entry = reader.lines[at].clone()
+        if entry.depth < depth { break }
+        if entry.depth > depth {
+            fail reader_error(reader, .Syntax, [], entry.number, entry.column,
+                "a field of an open object", "an over-indented line")
+        }
+        reader.at = at + 1
+        read_field(mut reader, mut members, entry, path, nesting)?
+    }
+    object_node(members.keys, members.values)
+}
+
+/// One `key: value`, `key:` or `key[N]{fields}:` line, with the lines of its scope.
+fn read_field(mut reader: Reader, mut members: Members, line: Line, path: Option<str>, nesting: u64)
+    fails { hemawire.Error } {
+    if opens_header(line.content) {
+        read_table_field(mut reader, mut members, line, path, nesting)?
+        return
+    }
+    let .Some(colon) = find_unquoted(line.content, 0, ':') else {
+        fail reader_error(reader, .Syntax, [], line.number, line.column, "key: value", "a line without a colon")
+    }
+    let key = token(line, 0, colon)
+    let name = key_at(reader, key, line.number)?
+    let rest = token(line, colon + 1, line.content.len())
+    let column = if rest.text.is_empty() { key.column } else { rest.column }
+    let below = record(mut reader, path, field_suffix(name), line.number, column)
+    let value = if rest.text.is_empty() {
+        reader.segments.push(.Field(name.clone()))
+        let child = read_object(mut reader, child_depth(reader, line.depth), nesting + 1, below, line.number, column)?
+        close_scope(mut reader)
+        child
+    } else if rest.text == "[]" {
+        check_nesting(reader, nesting + 1, line.number, column)?
+        empty_list()
+    } else {
+        value_at(reader, rest, line.number, [.Field(name.clone())])?
+    }
+    add_member(mut members, reader, name, value, line.number, key.column)?
+}
+
+/// The content depth of the scope that a line at `depth` opens. A deeper first line is a depth jump, which only the
+/// lenient mode accepts (section 14.4).
+fn child_depth(reader: Reader, depth: u64) -> u64 {
+    let at = next_line(reader)
+    if !reader.strict && at < reader.lines.len() && reader.lines[at].depth > depth + 1 {
+        return reader.lines[at].depth
+    }
+    depth + 1
+}
