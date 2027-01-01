@@ -1,0 +1,146 @@
+/// `blood run --release hemawire_report.main` prints, for every set, its sizes and whether each implementation
+/// gives the expected result. It fails if a pair that is timed against each other does not agree.
+namespace hemawire_report
+
+pub fn main() fails { std.sys.IoError, std.Malformed, hemawire.Error, std.json.Bad, sera.Bad, toon.CommentLine } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        assert args.len() == 1
+        let data = args[0].clone()
+        std.sys.Stdio.write_out("set\tjson_bytes\ttoon_bytes\ttoon_blood_reader\n")?
+        check_dynamic(data, "small", .Small, 1)?
+        check_dynamic(data, "uniform-10", .Uniform, 10)?
+        check_dynamic(data, "uniform-1000", .Uniform, 1000)?
+        check_dynamic(data, "uniform-10000", .Uniform, 10000)?
+        check_dynamic(data, "mixed-10", .Mixed, 10)?
+        check_dynamic(data, "mixed-1000", .Mixed, 1000)?
+        check_dynamic(data, "mixed-10000", .Mixed, 10000)?
+        check_dynamic(data, "nested-10", .Nested, 10)?
+        check_dynamic(data, "nested-1000", .Nested, 1000)?
+        check_dynamic(data, "nested-10000", .Nested, 10000)?
+        check_typed_small()?
+        check_typed_uniform_10()?
+        check_typed_uniform_1000()?
+        check_typed_uniform_10000()?
+        check_typed_nested_10()?
+        check_typed_nested_1000()?
+        check_typed_nested_10000()?
+        std.sys.Stdio.write_out("all compared pairs agree\n")?
+    }
+}
+
+priv fn check_typed_small() fails { hemawire.Error, std.json.Bad, sera.Bad, toon.CommentLine } {
+    let json = json_text(.Small, 1)
+    let toon_in = toon_text(.Small, 1)
+    let std_read: Option<StdOrder> = try std.json.decode<StdOrder>(json)
+    let .Some(by_std) = std_read else { assert false; return }
+    assert std.json.encode(by_std) == json
+    let by_hema = hemawire_json.decode<HemaOrder>(json)?
+    assert hemawire_json.encode(by_hema)? == json
+    assert hemawire_toon.encode(by_hema)? == toon_in
+    assert hemawire_json.encode(hemawire_toon.decode<HemaOrder>(toon_in)?)? == json
+    let by_sera = sera_json.decode<SeraOrder>(json)?
+    assert sera_json.encode(by_sera)? == json
+}
+priv fn check_typed_uniform_10() fails { hemawire.Error, std.json.Bad, sera.Bad, toon.CommentLine } {
+    let json = json_text(.Uniform, 10)
+    let toon_in = toon_text(.Uniform, 10)
+    let std_read: Option<Vec<StdOrder>> = try std.json.decode<Vec<StdOrder>>(json)
+    let .Some(by_std) = std_read else { assert false; return }
+    assert std.json.encode(by_std) == json
+    let by_hema = hemawire_json.decode<Vec<HemaOrder>>(json)?
+    assert hemawire_json.encode(by_hema)? == json
+    assert hemawire_toon.encode(by_hema)? == toon_in
+    assert hemawire_json.encode(hemawire_toon.decode<Vec<HemaOrder>>(toon_in)?)? == json
+    let by_sera = sera_json.decode<Vec<SeraOrder>>(json)?
+    assert sera_json.encode(by_sera)? == json
+}
+priv fn check_typed_uniform_1000() fails { hemawire.Error, std.json.Bad, sera.Bad, toon.CommentLine } {
+    let json = json_text(.Uniform, 1000)
+    let toon_in = toon_text(.Uniform, 1000)
+    let std_read: Option<Vec<StdOrder>> = try std.json.decode<Vec<StdOrder>>(json)
+    let .Some(by_std) = std_read else { assert false; return }
+    assert std.json.encode(by_std) == json
+    let by_hema = hemawire_json.decode<Vec<HemaOrder>>(json)?
+    assert hemawire_json.encode(by_hema)? == json
+    assert hemawire_toon.encode(by_hema)? == toon_in
+    assert hemawire_json.encode(hemawire_toon.decode<Vec<HemaOrder>>(toon_in)?)? == json
+    let by_sera = sera_json.decode<Vec<SeraOrder>>(json)?
+    assert sera_json.encode(by_sera)? == json
+}
+priv fn check_typed_uniform_10000() fails { hemawire.Error, std.json.Bad, sera.Bad, toon.CommentLine } {
+    let json = json_text(.Uniform, 10000)
+    let toon_in = toon_text(.Uniform, 10000)
+    let std_read: Option<Vec<StdOrder>> = try std.json.decode<Vec<StdOrder>>(json)
+    let .Some(by_std) = std_read else { assert false; return }
+    assert std.json.encode(by_std) == json
+    let by_hema = hemawire_json.decode<Vec<HemaOrder>>(json)?
+    assert hemawire_json.encode(by_hema)? == json
+    assert hemawire_toon.encode(by_hema)? == toon_in
+    assert hemawire_json.encode(hemawire_toon.decode<Vec<HemaOrder>>(toon_in)?)? == json
+    let by_sera = sera_json.decode<Vec<SeraOrder>>(json)?
+    assert sera_json.encode(by_sera)? == json
+}
+priv fn check_typed_nested_10() fails { hemawire.Error, std.json.Bad, sera.Bad, toon.CommentLine } {
+    let json = json_text(.Nested, 10)
+    let toon_in = toon_text(.Nested, 10)
+    let std_read: Option<Vec<StdNested>> = try std.json.decode<Vec<StdNested>>(json)
+    let .Some(by_std) = std_read else { assert false; return }
+    assert std.json.encode(by_std) == json
+    let by_hema = hemawire_json.decode<Vec<HemaNested>>(json)?
+    assert hemawire_json.encode(by_hema)? == json
+    assert hemawire_toon.encode(by_hema)? == toon_in
+    assert hemawire_json.encode(hemawire_toon.decode<Vec<HemaNested>>(toon_in)?)? == json
+    let by_sera = sera_json.decode<Vec<SeraNested>>(json)?
+    assert sera_json.encode(by_sera)? == json
+}
+priv fn check_typed_nested_1000() fails { hemawire.Error, std.json.Bad, sera.Bad, toon.CommentLine } {
+    let json = json_text(.Nested, 1000)
+    let toon_in = toon_text(.Nested, 1000)
+    let std_read: Option<Vec<StdNested>> = try std.json.decode<Vec<StdNested>>(json)
+    let .Some(by_std) = std_read else { assert false; return }
+    assert std.json.encode(by_std) == json
+    let by_hema = hemawire_json.decode<Vec<HemaNested>>(json)?
+    assert hemawire_json.encode(by_hema)? == json
+    assert hemawire_toon.encode(by_hema)? == toon_in
+    assert hemawire_json.encode(hemawire_toon.decode<Vec<HemaNested>>(toon_in)?)? == json
+    let by_sera = sera_json.decode<Vec<SeraNested>>(json)?
+    assert sera_json.encode(by_sera)? == json
+}
+priv fn check_typed_nested_10000() fails { hemawire.Error, std.json.Bad, sera.Bad, toon.CommentLine } {
+    let json = json_text(.Nested, 10000)
+    let toon_in = toon_text(.Nested, 10000)
+    let std_read: Option<Vec<StdNested>> = try std.json.decode<Vec<StdNested>>(json)
+    let .Some(by_std) = std_read else { assert false; return }
+    assert std.json.encode(by_std) == json
+    let by_hema = hemawire_json.decode<Vec<HemaNested>>(json)?
+    assert hemawire_json.encode(by_hema)? == json
+    assert hemawire_toon.encode(by_hema)? == toon_in
+    assert hemawire_json.encode(hemawire_toon.decode<Vec<HemaNested>>(toon_in)?)? == json
+    let by_sera = sera_json.decode<Vec<SeraNested>>(json)?
+    assert sera_json.encode(by_sera)? == json
+}
+
+/// The dynamic pairs, and what the toon-blood reader does with the same document.
+priv fn check_dynamic(data: str, name: str, shape: Shape, rows: u64) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, hemawire.Error, std.json.Bad, toon.CommentLine } {
+    let value = tree(shape, rows)
+    let json = json_text(shape, rows)
+    let toon_in = toon_text(shape, rows)
+    assert std.sys.Fs.read_text("$data/$name.json")? == json
+    assert std.sys.Fs.read_text("$data/$name.toon")? == toon_in
+    let parsed: Option<std.json.Value> = try std.json.decode<std.json.Value>(json)
+    let .Some(by_std) = parsed else { assert false; return }
+    assert by_std == value
+    assert hemawire_json.decode_value(json)? == value
+    assert std.json.encode(value) == json
+    assert hemawire_json.encode_value(value)? == json
+    assert hemawire_toon.encode_value(value)? == toon_in
+    assert toon.encode(writer_tree(value)?) == toon_in
+    assert hemawire_toon.decode_value(toon_in)? == value
+    let other: Option<toon.Value> = try toon.decode(toon_in)
+    let verdict = match other {
+        .Some(read) => if toon.Value.to_json(read) == json { "same" } else { "different values" },
+        .None => "refused",
+    }
+    std.sys.Stdio.write_out("$name\t${json.len()}\t${toon_in.len()}\t$verdict\n")?
+}

@@ -1,0 +1,694 @@
+/// One benchmark per operation, set and implementation, named `operation_set__implementation`. Inputs are built
+/// before the timed loop, which does no I/O. verify.blood checks that implementations under one operation and set
+/// give the same result.
+namespace hemawire_report
+
+pub fn bench_parse_small__std(mut b: std.perf.Bencher) -> u64 { parse_std(mut b, json_text(.Small, 1)) }
+pub fn bench_parse_small__hemawire(mut b: std.perf.Bencher) -> u64 { parse_hema(mut b, json_text(.Small, 1)) }
+pub fn bench_write_small__std(mut b: std.perf.Bencher) -> u64 { write_std(mut b, tree(.Small, 1)) }
+pub fn bench_write_small__hemawire(mut b: std.perf.Bencher) -> u64 { write_hema(mut b, tree(.Small, 1)) }
+pub fn bench_toonwrite_small__toonblood(mut b: std.perf.Bencher) -> u64 { toon_write_direct(mut b, tree(.Small, 1)) }
+pub fn bench_toonwrite_small__hemawire(mut b: std.perf.Bencher) -> u64 { toon_write_hema(mut b, tree(.Small, 1)) }
+pub fn bench_toonwriteonly_small__toonblood(mut b: std.perf.Bencher) -> u64 { toon_write_only(mut b, tree(.Small, 1)) }
+pub fn bench_toonread_small__hemawire(mut b: std.perf.Bencher) -> u64 { toon_read_hema(mut b, toon_text(.Small, 1)) }
+pub fn bench_parse_uniform_10__std(mut b: std.perf.Bencher) -> u64 { parse_std(mut b, json_text(.Uniform, 10)) }
+pub fn bench_parse_uniform_10__hemawire(mut b: std.perf.Bencher) -> u64 { parse_hema(mut b, json_text(.Uniform, 10)) }
+pub fn bench_write_uniform_10__std(mut b: std.perf.Bencher) -> u64 { write_std(mut b, tree(.Uniform, 10)) }
+pub fn bench_write_uniform_10__hemawire(mut b: std.perf.Bencher) -> u64 { write_hema(mut b, tree(.Uniform, 10)) }
+pub fn bench_toonwrite_uniform_10__toonblood(mut b: std.perf.Bencher) -> u64 { toon_write_direct(mut b, tree(.Uniform, 10)) }
+pub fn bench_toonwrite_uniform_10__hemawire(mut b: std.perf.Bencher) -> u64 { toon_write_hema(mut b, tree(.Uniform, 10)) }
+pub fn bench_toonwriteonly_uniform_10__toonblood(mut b: std.perf.Bencher) -> u64 { toon_write_only(mut b, tree(.Uniform, 10)) }
+pub fn bench_toonread_uniform_10__hemawire(mut b: std.perf.Bencher) -> u64 { toon_read_hema(mut b, toon_text(.Uniform, 10)) }
+pub fn bench_parse_uniform_1000__std(mut b: std.perf.Bencher) -> u64 { parse_std(mut b, json_text(.Uniform, 1000)) }
+pub fn bench_parse_uniform_1000__hemawire(mut b: std.perf.Bencher) -> u64 { parse_hema(mut b, json_text(.Uniform, 1000)) }
+pub fn bench_write_uniform_1000__std(mut b: std.perf.Bencher) -> u64 { write_std(mut b, tree(.Uniform, 1000)) }
+pub fn bench_write_uniform_1000__hemawire(mut b: std.perf.Bencher) -> u64 { write_hema(mut b, tree(.Uniform, 1000)) }
+pub fn bench_toonwrite_uniform_1000__toonblood(mut b: std.perf.Bencher) -> u64 { toon_write_direct(mut b, tree(.Uniform, 1000)) }
+pub fn bench_toonwrite_uniform_1000__hemawire(mut b: std.perf.Bencher) -> u64 { toon_write_hema(mut b, tree(.Uniform, 1000)) }
+pub fn bench_toonwriteonly_uniform_1000__toonblood(mut b: std.perf.Bencher) -> u64 { toon_write_only(mut b, tree(.Uniform, 1000)) }
+pub fn bench_toonread_uniform_1000__hemawire(mut b: std.perf.Bencher) -> u64 { toon_read_hema(mut b, toon_text(.Uniform, 1000)) }
+pub fn bench_parse_uniform_10000__std(mut b: std.perf.Bencher) -> u64 { parse_std(mut b, json_text(.Uniform, 10000)) }
+pub fn bench_parse_uniform_10000__hemawire(mut b: std.perf.Bencher) -> u64 { parse_hema(mut b, json_text(.Uniform, 10000)) }
+pub fn bench_write_uniform_10000__std(mut b: std.perf.Bencher) -> u64 { write_std(mut b, tree(.Uniform, 10000)) }
+pub fn bench_write_uniform_10000__hemawire(mut b: std.perf.Bencher) -> u64 { write_hema(mut b, tree(.Uniform, 10000)) }
+pub fn bench_toonwrite_uniform_10000__toonblood(mut b: std.perf.Bencher) -> u64 { toon_write_direct(mut b, tree(.Uniform, 10000)) }
+pub fn bench_toonwrite_uniform_10000__hemawire(mut b: std.perf.Bencher) -> u64 { toon_write_hema(mut b, tree(.Uniform, 10000)) }
+pub fn bench_toonwriteonly_uniform_10000__toonblood(mut b: std.perf.Bencher) -> u64 { toon_write_only(mut b, tree(.Uniform, 10000)) }
+pub fn bench_toonread_uniform_10000__hemawire(mut b: std.perf.Bencher) -> u64 { toon_read_hema(mut b, toon_text(.Uniform, 10000)) }
+pub fn bench_parse_mixed_10__std(mut b: std.perf.Bencher) -> u64 { parse_std(mut b, json_text(.Mixed, 10)) }
+pub fn bench_parse_mixed_10__hemawire(mut b: std.perf.Bencher) -> u64 { parse_hema(mut b, json_text(.Mixed, 10)) }
+pub fn bench_write_mixed_10__std(mut b: std.perf.Bencher) -> u64 { write_std(mut b, tree(.Mixed, 10)) }
+pub fn bench_write_mixed_10__hemawire(mut b: std.perf.Bencher) -> u64 { write_hema(mut b, tree(.Mixed, 10)) }
+pub fn bench_toonwrite_mixed_10__toonblood(mut b: std.perf.Bencher) -> u64 { toon_write_direct(mut b, tree(.Mixed, 10)) }
+pub fn bench_toonwrite_mixed_10__hemawire(mut b: std.perf.Bencher) -> u64 { toon_write_hema(mut b, tree(.Mixed, 10)) }
+pub fn bench_toonwriteonly_mixed_10__toonblood(mut b: std.perf.Bencher) -> u64 { toon_write_only(mut b, tree(.Mixed, 10)) }
+pub fn bench_toonread_mixed_10__hemawire(mut b: std.perf.Bencher) -> u64 { toon_read_hema(mut b, toon_text(.Mixed, 10)) }
+pub fn bench_parse_mixed_1000__std(mut b: std.perf.Bencher) -> u64 { parse_std(mut b, json_text(.Mixed, 1000)) }
+pub fn bench_parse_mixed_1000__hemawire(mut b: std.perf.Bencher) -> u64 { parse_hema(mut b, json_text(.Mixed, 1000)) }
+pub fn bench_write_mixed_1000__std(mut b: std.perf.Bencher) -> u64 { write_std(mut b, tree(.Mixed, 1000)) }
+pub fn bench_write_mixed_1000__hemawire(mut b: std.perf.Bencher) -> u64 { write_hema(mut b, tree(.Mixed, 1000)) }
+pub fn bench_toonwrite_mixed_1000__toonblood(mut b: std.perf.Bencher) -> u64 { toon_write_direct(mut b, tree(.Mixed, 1000)) }
+pub fn bench_toonwrite_mixed_1000__hemawire(mut b: std.perf.Bencher) -> u64 { toon_write_hema(mut b, tree(.Mixed, 1000)) }
+pub fn bench_toonwriteonly_mixed_1000__toonblood(mut b: std.perf.Bencher) -> u64 { toon_write_only(mut b, tree(.Mixed, 1000)) }
+pub fn bench_toonread_mixed_1000__hemawire(mut b: std.perf.Bencher) -> u64 { toon_read_hema(mut b, toon_text(.Mixed, 1000)) }
+pub fn bench_parse_mixed_10000__std(mut b: std.perf.Bencher) -> u64 { parse_std(mut b, json_text(.Mixed, 10000)) }
+pub fn bench_parse_mixed_10000__hemawire(mut b: std.perf.Bencher) -> u64 { parse_hema(mut b, json_text(.Mixed, 10000)) }
+pub fn bench_write_mixed_10000__std(mut b: std.perf.Bencher) -> u64 { write_std(mut b, tree(.Mixed, 10000)) }
+pub fn bench_write_mixed_10000__hemawire(mut b: std.perf.Bencher) -> u64 { write_hema(mut b, tree(.Mixed, 10000)) }
+pub fn bench_toonwrite_mixed_10000__toonblood(mut b: std.perf.Bencher) -> u64 { toon_write_direct(mut b, tree(.Mixed, 10000)) }
+pub fn bench_toonwrite_mixed_10000__hemawire(mut b: std.perf.Bencher) -> u64 { toon_write_hema(mut b, tree(.Mixed, 10000)) }
+pub fn bench_toonwriteonly_mixed_10000__toonblood(mut b: std.perf.Bencher) -> u64 { toon_write_only(mut b, tree(.Mixed, 10000)) }
+pub fn bench_toonread_mixed_10000__hemawire(mut b: std.perf.Bencher) -> u64 { toon_read_hema(mut b, toon_text(.Mixed, 10000)) }
+pub fn bench_parse_nested_10__std(mut b: std.perf.Bencher) -> u64 { parse_std(mut b, json_text(.Nested, 10)) }
+pub fn bench_parse_nested_10__hemawire(mut b: std.perf.Bencher) -> u64 { parse_hema(mut b, json_text(.Nested, 10)) }
+pub fn bench_write_nested_10__std(mut b: std.perf.Bencher) -> u64 { write_std(mut b, tree(.Nested, 10)) }
+pub fn bench_write_nested_10__hemawire(mut b: std.perf.Bencher) -> u64 { write_hema(mut b, tree(.Nested, 10)) }
+pub fn bench_toonwrite_nested_10__toonblood(mut b: std.perf.Bencher) -> u64 { toon_write_direct(mut b, tree(.Nested, 10)) }
+pub fn bench_toonwrite_nested_10__hemawire(mut b: std.perf.Bencher) -> u64 { toon_write_hema(mut b, tree(.Nested, 10)) }
+pub fn bench_toonwriteonly_nested_10__toonblood(mut b: std.perf.Bencher) -> u64 { toon_write_only(mut b, tree(.Nested, 10)) }
+pub fn bench_toonread_nested_10__hemawire(mut b: std.perf.Bencher) -> u64 { toon_read_hema(mut b, toon_text(.Nested, 10)) }
+pub fn bench_parse_nested_1000__std(mut b: std.perf.Bencher) -> u64 { parse_std(mut b, json_text(.Nested, 1000)) }
+pub fn bench_parse_nested_1000__hemawire(mut b: std.perf.Bencher) -> u64 { parse_hema(mut b, json_text(.Nested, 1000)) }
+pub fn bench_write_nested_1000__std(mut b: std.perf.Bencher) -> u64 { write_std(mut b, tree(.Nested, 1000)) }
+pub fn bench_write_nested_1000__hemawire(mut b: std.perf.Bencher) -> u64 { write_hema(mut b, tree(.Nested, 1000)) }
+pub fn bench_toonwrite_nested_1000__toonblood(mut b: std.perf.Bencher) -> u64 { toon_write_direct(mut b, tree(.Nested, 1000)) }
+pub fn bench_toonwrite_nested_1000__hemawire(mut b: std.perf.Bencher) -> u64 { toon_write_hema(mut b, tree(.Nested, 1000)) }
+pub fn bench_toonwriteonly_nested_1000__toonblood(mut b: std.perf.Bencher) -> u64 { toon_write_only(mut b, tree(.Nested, 1000)) }
+pub fn bench_toonread_nested_1000__hemawire(mut b: std.perf.Bencher) -> u64 { toon_read_hema(mut b, toon_text(.Nested, 1000)) }
+pub fn bench_parse_nested_10000__std(mut b: std.perf.Bencher) -> u64 { parse_std(mut b, json_text(.Nested, 10000)) }
+pub fn bench_parse_nested_10000__hemawire(mut b: std.perf.Bencher) -> u64 { parse_hema(mut b, json_text(.Nested, 10000)) }
+pub fn bench_write_nested_10000__std(mut b: std.perf.Bencher) -> u64 { write_std(mut b, tree(.Nested, 10000)) }
+pub fn bench_write_nested_10000__hemawire(mut b: std.perf.Bencher) -> u64 { write_hema(mut b, tree(.Nested, 10000)) }
+pub fn bench_toonwrite_nested_10000__toonblood(mut b: std.perf.Bencher) -> u64 { toon_write_direct(mut b, tree(.Nested, 10000)) }
+pub fn bench_toonwrite_nested_10000__hemawire(mut b: std.perf.Bencher) -> u64 { toon_write_hema(mut b, tree(.Nested, 10000)) }
+pub fn bench_toonwriteonly_nested_10000__toonblood(mut b: std.perf.Bencher) -> u64 { toon_write_only(mut b, tree(.Nested, 10000)) }
+pub fn bench_toonread_nested_10000__hemawire(mut b: std.perf.Bencher) -> u64 { toon_read_hema(mut b, toon_text(.Nested, 10000)) }
+pub fn bench_decode_small__std(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Small, 1)
+    let sum = 0u64
+    while b.step() {
+        let read: Option<StdOrder> = try std.json.decode<StdOrder>(text)
+        assert read is .Some(_)
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+pub fn bench_encode_small__std(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Small, 1)
+    let read: Option<StdOrder> = try std.json.decode<StdOrder>(text)
+    let .Some(value) = read else { assert false; return 0 }
+    let sum = 0u64
+    while b.step() {
+        let written = std.json.encode(value)
+        sum = sum.wrapping_add(written.len())
+    }
+    sum
+}
+pub fn bench_decode_small__hemawire(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Small, 1)
+    let sum = 0u64
+    while b.step() {
+        let read: Option<HemaOrder> = try hemawire_json.decode<HemaOrder>(text)
+        assert read is .Some(_)
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+pub fn bench_encode_small__hemawire(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Small, 1)
+    let read: Option<HemaOrder> = try hemawire_json.decode<HemaOrder>(text)
+    let .Some(value) = read else { assert false; return 0 }
+    let sum = 0u64
+    while b.step() {
+        let written: Option<str> = try hemawire_json.encode(value)
+        let .Some(out) = written else { assert false; return 0 }
+        sum = sum.wrapping_add(out.len())
+    }
+    sum
+}
+pub fn bench_toondecode_small__hemawire(mut b: std.perf.Bencher) -> u64 {
+    let text = toon_text(.Small, 1)
+    let sum = 0u64
+    while b.step() {
+        let read: Option<HemaOrder> = try hemawire_toon.decode<HemaOrder>(text)
+        assert read is .Some(_)
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+pub fn bench_toonencode_small__hemawire(mut b: std.perf.Bencher) -> u64 {
+    let text = toon_text(.Small, 1)
+    let read: Option<HemaOrder> = try hemawire_toon.decode<HemaOrder>(text)
+    let .Some(value) = read else { assert false; return 0 }
+    let sum = 0u64
+    while b.step() {
+        let written: Option<str> = try hemawire_toon.encode(value)
+        let .Some(out) = written else { assert false; return 0 }
+        sum = sum.wrapping_add(out.len())
+    }
+    sum
+}
+pub fn bench_decode_small__sera(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Small, 1)
+    let sum = 0u64
+    while b.step() {
+        let read: Option<SeraOrder> = try sera_json.decode<SeraOrder>(text)
+        assert read is .Some(_)
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+pub fn bench_encode_small__sera(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Small, 1)
+    let read: Option<SeraOrder> = try sera_json.decode<SeraOrder>(text)
+    let .Some(value) = read else { assert false; return 0 }
+    let sum = 0u64
+    while b.step() {
+        let written: Option<str> = try sera_json.encode(value)
+        let .Some(out) = written else { assert false; return 0 }
+        sum = sum.wrapping_add(out.len())
+    }
+    sum
+}
+pub fn bench_decode_uniform_10__std(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Uniform, 10)
+    let sum = 0u64
+    while b.step() {
+        let read: Option<Vec<StdOrder>> = try std.json.decode<Vec<StdOrder>>(text)
+        assert read is .Some(_)
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+pub fn bench_encode_uniform_10__std(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Uniform, 10)
+    let read: Option<Vec<StdOrder>> = try std.json.decode<Vec<StdOrder>>(text)
+    let .Some(value) = read else { assert false; return 0 }
+    let sum = 0u64
+    while b.step() {
+        let written = std.json.encode(value)
+        sum = sum.wrapping_add(written.len())
+    }
+    sum
+}
+pub fn bench_decode_uniform_10__hemawire(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Uniform, 10)
+    let sum = 0u64
+    while b.step() {
+        let read: Option<Vec<HemaOrder>> = try hemawire_json.decode<Vec<HemaOrder>>(text)
+        assert read is .Some(_)
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+pub fn bench_encode_uniform_10__hemawire(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Uniform, 10)
+    let read: Option<Vec<HemaOrder>> = try hemawire_json.decode<Vec<HemaOrder>>(text)
+    let .Some(value) = read else { assert false; return 0 }
+    let sum = 0u64
+    while b.step() {
+        let written: Option<str> = try hemawire_json.encode(value)
+        let .Some(out) = written else { assert false; return 0 }
+        sum = sum.wrapping_add(out.len())
+    }
+    sum
+}
+pub fn bench_toondecode_uniform_10__hemawire(mut b: std.perf.Bencher) -> u64 {
+    let text = toon_text(.Uniform, 10)
+    let sum = 0u64
+    while b.step() {
+        let read: Option<Vec<HemaOrder>> = try hemawire_toon.decode<Vec<HemaOrder>>(text)
+        assert read is .Some(_)
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+pub fn bench_toonencode_uniform_10__hemawire(mut b: std.perf.Bencher) -> u64 {
+    let text = toon_text(.Uniform, 10)
+    let read: Option<Vec<HemaOrder>> = try hemawire_toon.decode<Vec<HemaOrder>>(text)
+    let .Some(value) = read else { assert false; return 0 }
+    let sum = 0u64
+    while b.step() {
+        let written: Option<str> = try hemawire_toon.encode(value)
+        let .Some(out) = written else { assert false; return 0 }
+        sum = sum.wrapping_add(out.len())
+    }
+    sum
+}
+pub fn bench_decode_uniform_10__sera(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Uniform, 10)
+    let sum = 0u64
+    while b.step() {
+        let read: Option<Vec<SeraOrder>> = try sera_json.decode<Vec<SeraOrder>>(text)
+        assert read is .Some(_)
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+pub fn bench_encode_uniform_10__sera(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Uniform, 10)
+    let read: Option<Vec<SeraOrder>> = try sera_json.decode<Vec<SeraOrder>>(text)
+    let .Some(value) = read else { assert false; return 0 }
+    let sum = 0u64
+    while b.step() {
+        let written: Option<str> = try sera_json.encode(value)
+        let .Some(out) = written else { assert false; return 0 }
+        sum = sum.wrapping_add(out.len())
+    }
+    sum
+}
+pub fn bench_decode_uniform_1000__std(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Uniform, 1000)
+    let sum = 0u64
+    while b.step() {
+        let read: Option<Vec<StdOrder>> = try std.json.decode<Vec<StdOrder>>(text)
+        assert read is .Some(_)
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+pub fn bench_encode_uniform_1000__std(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Uniform, 1000)
+    let read: Option<Vec<StdOrder>> = try std.json.decode<Vec<StdOrder>>(text)
+    let .Some(value) = read else { assert false; return 0 }
+    let sum = 0u64
+    while b.step() {
+        let written = std.json.encode(value)
+        sum = sum.wrapping_add(written.len())
+    }
+    sum
+}
+pub fn bench_decode_uniform_1000__hemawire(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Uniform, 1000)
+    let sum = 0u64
+    while b.step() {
+        let read: Option<Vec<HemaOrder>> = try hemawire_json.decode<Vec<HemaOrder>>(text)
+        assert read is .Some(_)
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+pub fn bench_encode_uniform_1000__hemawire(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Uniform, 1000)
+    let read: Option<Vec<HemaOrder>> = try hemawire_json.decode<Vec<HemaOrder>>(text)
+    let .Some(value) = read else { assert false; return 0 }
+    let sum = 0u64
+    while b.step() {
+        let written: Option<str> = try hemawire_json.encode(value)
+        let .Some(out) = written else { assert false; return 0 }
+        sum = sum.wrapping_add(out.len())
+    }
+    sum
+}
+pub fn bench_toondecode_uniform_1000__hemawire(mut b: std.perf.Bencher) -> u64 {
+    let text = toon_text(.Uniform, 1000)
+    let sum = 0u64
+    while b.step() {
+        let read: Option<Vec<HemaOrder>> = try hemawire_toon.decode<Vec<HemaOrder>>(text)
+        assert read is .Some(_)
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+pub fn bench_toonencode_uniform_1000__hemawire(mut b: std.perf.Bencher) -> u64 {
+    let text = toon_text(.Uniform, 1000)
+    let read: Option<Vec<HemaOrder>> = try hemawire_toon.decode<Vec<HemaOrder>>(text)
+    let .Some(value) = read else { assert false; return 0 }
+    let sum = 0u64
+    while b.step() {
+        let written: Option<str> = try hemawire_toon.encode(value)
+        let .Some(out) = written else { assert false; return 0 }
+        sum = sum.wrapping_add(out.len())
+    }
+    sum
+}
+pub fn bench_decode_uniform_1000__sera(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Uniform, 1000)
+    let sum = 0u64
+    while b.step() {
+        let read: Option<Vec<SeraOrder>> = try sera_json.decode<Vec<SeraOrder>>(text)
+        assert read is .Some(_)
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+pub fn bench_encode_uniform_1000__sera(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Uniform, 1000)
+    let read: Option<Vec<SeraOrder>> = try sera_json.decode<Vec<SeraOrder>>(text)
+    let .Some(value) = read else { assert false; return 0 }
+    let sum = 0u64
+    while b.step() {
+        let written: Option<str> = try sera_json.encode(value)
+        let .Some(out) = written else { assert false; return 0 }
+        sum = sum.wrapping_add(out.len())
+    }
+    sum
+}
+pub fn bench_decode_uniform_10000__std(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Uniform, 10000)
+    let sum = 0u64
+    while b.step() {
+        let read: Option<Vec<StdOrder>> = try std.json.decode<Vec<StdOrder>>(text)
+        assert read is .Some(_)
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+pub fn bench_encode_uniform_10000__std(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Uniform, 10000)
+    let read: Option<Vec<StdOrder>> = try std.json.decode<Vec<StdOrder>>(text)
+    let .Some(value) = read else { assert false; return 0 }
+    let sum = 0u64
+    while b.step() {
+        let written = std.json.encode(value)
+        sum = sum.wrapping_add(written.len())
+    }
+    sum
+}
+pub fn bench_decode_uniform_10000__hemawire(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Uniform, 10000)
+    let sum = 0u64
+    while b.step() {
+        let read: Option<Vec<HemaOrder>> = try hemawire_json.decode<Vec<HemaOrder>>(text)
+        assert read is .Some(_)
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+pub fn bench_encode_uniform_10000__hemawire(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Uniform, 10000)
+    let read: Option<Vec<HemaOrder>> = try hemawire_json.decode<Vec<HemaOrder>>(text)
+    let .Some(value) = read else { assert false; return 0 }
+    let sum = 0u64
+    while b.step() {
+        let written: Option<str> = try hemawire_json.encode(value)
+        let .Some(out) = written else { assert false; return 0 }
+        sum = sum.wrapping_add(out.len())
+    }
+    sum
+}
+pub fn bench_toondecode_uniform_10000__hemawire(mut b: std.perf.Bencher) -> u64 {
+    let text = toon_text(.Uniform, 10000)
+    let sum = 0u64
+    while b.step() {
+        let read: Option<Vec<HemaOrder>> = try hemawire_toon.decode<Vec<HemaOrder>>(text)
+        assert read is .Some(_)
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+pub fn bench_toonencode_uniform_10000__hemawire(mut b: std.perf.Bencher) -> u64 {
+    let text = toon_text(.Uniform, 10000)
+    let read: Option<Vec<HemaOrder>> = try hemawire_toon.decode<Vec<HemaOrder>>(text)
+    let .Some(value) = read else { assert false; return 0 }
+    let sum = 0u64
+    while b.step() {
+        let written: Option<str> = try hemawire_toon.encode(value)
+        let .Some(out) = written else { assert false; return 0 }
+        sum = sum.wrapping_add(out.len())
+    }
+    sum
+}
+pub fn bench_decode_uniform_10000__sera(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Uniform, 10000)
+    let sum = 0u64
+    while b.step() {
+        let read: Option<Vec<SeraOrder>> = try sera_json.decode<Vec<SeraOrder>>(text)
+        assert read is .Some(_)
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+pub fn bench_encode_uniform_10000__sera(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Uniform, 10000)
+    let read: Option<Vec<SeraOrder>> = try sera_json.decode<Vec<SeraOrder>>(text)
+    let .Some(value) = read else { assert false; return 0 }
+    let sum = 0u64
+    while b.step() {
+        let written: Option<str> = try sera_json.encode(value)
+        let .Some(out) = written else { assert false; return 0 }
+        sum = sum.wrapping_add(out.len())
+    }
+    sum
+}
+pub fn bench_decode_nested_10__std(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Nested, 10)
+    let sum = 0u64
+    while b.step() {
+        let read: Option<Vec<StdNested>> = try std.json.decode<Vec<StdNested>>(text)
+        assert read is .Some(_)
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+pub fn bench_encode_nested_10__std(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Nested, 10)
+    let read: Option<Vec<StdNested>> = try std.json.decode<Vec<StdNested>>(text)
+    let .Some(value) = read else { assert false; return 0 }
+    let sum = 0u64
+    while b.step() {
+        let written = std.json.encode(value)
+        sum = sum.wrapping_add(written.len())
+    }
+    sum
+}
+pub fn bench_decode_nested_10__hemawire(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Nested, 10)
+    let sum = 0u64
+    while b.step() {
+        let read: Option<Vec<HemaNested>> = try hemawire_json.decode<Vec<HemaNested>>(text)
+        assert read is .Some(_)
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+pub fn bench_encode_nested_10__hemawire(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Nested, 10)
+    let read: Option<Vec<HemaNested>> = try hemawire_json.decode<Vec<HemaNested>>(text)
+    let .Some(value) = read else { assert false; return 0 }
+    let sum = 0u64
+    while b.step() {
+        let written: Option<str> = try hemawire_json.encode(value)
+        let .Some(out) = written else { assert false; return 0 }
+        sum = sum.wrapping_add(out.len())
+    }
+    sum
+}
+pub fn bench_toondecode_nested_10__hemawire(mut b: std.perf.Bencher) -> u64 {
+    let text = toon_text(.Nested, 10)
+    let sum = 0u64
+    while b.step() {
+        let read: Option<Vec<HemaNested>> = try hemawire_toon.decode<Vec<HemaNested>>(text)
+        assert read is .Some(_)
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+pub fn bench_toonencode_nested_10__hemawire(mut b: std.perf.Bencher) -> u64 {
+    let text = toon_text(.Nested, 10)
+    let read: Option<Vec<HemaNested>> = try hemawire_toon.decode<Vec<HemaNested>>(text)
+    let .Some(value) = read else { assert false; return 0 }
+    let sum = 0u64
+    while b.step() {
+        let written: Option<str> = try hemawire_toon.encode(value)
+        let .Some(out) = written else { assert false; return 0 }
+        sum = sum.wrapping_add(out.len())
+    }
+    sum
+}
+pub fn bench_decode_nested_10__sera(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Nested, 10)
+    let sum = 0u64
+    while b.step() {
+        let read: Option<Vec<SeraNested>> = try sera_json.decode<Vec<SeraNested>>(text)
+        assert read is .Some(_)
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+pub fn bench_encode_nested_10__sera(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Nested, 10)
+    let read: Option<Vec<SeraNested>> = try sera_json.decode<Vec<SeraNested>>(text)
+    let .Some(value) = read else { assert false; return 0 }
+    let sum = 0u64
+    while b.step() {
+        let written: Option<str> = try sera_json.encode(value)
+        let .Some(out) = written else { assert false; return 0 }
+        sum = sum.wrapping_add(out.len())
+    }
+    sum
+}
+pub fn bench_decode_nested_1000__std(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Nested, 1000)
+    let sum = 0u64
+    while b.step() {
+        let read: Option<Vec<StdNested>> = try std.json.decode<Vec<StdNested>>(text)
+        assert read is .Some(_)
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+pub fn bench_encode_nested_1000__std(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Nested, 1000)
+    let read: Option<Vec<StdNested>> = try std.json.decode<Vec<StdNested>>(text)
+    let .Some(value) = read else { assert false; return 0 }
+    let sum = 0u64
+    while b.step() {
+        let written = std.json.encode(value)
+        sum = sum.wrapping_add(written.len())
+    }
+    sum
+}
+pub fn bench_decode_nested_1000__hemawire(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Nested, 1000)
+    let sum = 0u64
+    while b.step() {
+        let read: Option<Vec<HemaNested>> = try hemawire_json.decode<Vec<HemaNested>>(text)
+        assert read is .Some(_)
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+pub fn bench_encode_nested_1000__hemawire(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Nested, 1000)
+    let read: Option<Vec<HemaNested>> = try hemawire_json.decode<Vec<HemaNested>>(text)
+    let .Some(value) = read else { assert false; return 0 }
+    let sum = 0u64
+    while b.step() {
+        let written: Option<str> = try hemawire_json.encode(value)
+        let .Some(out) = written else { assert false; return 0 }
+        sum = sum.wrapping_add(out.len())
+    }
+    sum
+}
+pub fn bench_toondecode_nested_1000__hemawire(mut b: std.perf.Bencher) -> u64 {
+    let text = toon_text(.Nested, 1000)
+    let sum = 0u64
+    while b.step() {
+        let read: Option<Vec<HemaNested>> = try hemawire_toon.decode<Vec<HemaNested>>(text)
+        assert read is .Some(_)
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+pub fn bench_toonencode_nested_1000__hemawire(mut b: std.perf.Bencher) -> u64 {
+    let text = toon_text(.Nested, 1000)
+    let read: Option<Vec<HemaNested>> = try hemawire_toon.decode<Vec<HemaNested>>(text)
+    let .Some(value) = read else { assert false; return 0 }
+    let sum = 0u64
+    while b.step() {
+        let written: Option<str> = try hemawire_toon.encode(value)
+        let .Some(out) = written else { assert false; return 0 }
+        sum = sum.wrapping_add(out.len())
+    }
+    sum
+}
+pub fn bench_decode_nested_1000__sera(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Nested, 1000)
+    let sum = 0u64
+    while b.step() {
+        let read: Option<Vec<SeraNested>> = try sera_json.decode<Vec<SeraNested>>(text)
+        assert read is .Some(_)
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+pub fn bench_encode_nested_1000__sera(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Nested, 1000)
+    let read: Option<Vec<SeraNested>> = try sera_json.decode<Vec<SeraNested>>(text)
+    let .Some(value) = read else { assert false; return 0 }
+    let sum = 0u64
+    while b.step() {
+        let written: Option<str> = try sera_json.encode(value)
+        let .Some(out) = written else { assert false; return 0 }
+        sum = sum.wrapping_add(out.len())
+    }
+    sum
+}
+pub fn bench_decode_nested_10000__std(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Nested, 10000)
+    let sum = 0u64
+    while b.step() {
+        let read: Option<Vec<StdNested>> = try std.json.decode<Vec<StdNested>>(text)
+        assert read is .Some(_)
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+pub fn bench_encode_nested_10000__std(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Nested, 10000)
+    let read: Option<Vec<StdNested>> = try std.json.decode<Vec<StdNested>>(text)
+    let .Some(value) = read else { assert false; return 0 }
+    let sum = 0u64
+    while b.step() {
+        let written = std.json.encode(value)
+        sum = sum.wrapping_add(written.len())
+    }
+    sum
+}
+pub fn bench_decode_nested_10000__hemawire(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Nested, 10000)
+    let sum = 0u64
+    while b.step() {
+        let read: Option<Vec<HemaNested>> = try hemawire_json.decode<Vec<HemaNested>>(text)
+        assert read is .Some(_)
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+pub fn bench_encode_nested_10000__hemawire(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Nested, 10000)
+    let read: Option<Vec<HemaNested>> = try hemawire_json.decode<Vec<HemaNested>>(text)
+    let .Some(value) = read else { assert false; return 0 }
+    let sum = 0u64
+    while b.step() {
+        let written: Option<str> = try hemawire_json.encode(value)
+        let .Some(out) = written else { assert false; return 0 }
+        sum = sum.wrapping_add(out.len())
+    }
+    sum
+}
+pub fn bench_toondecode_nested_10000__hemawire(mut b: std.perf.Bencher) -> u64 {
+    let text = toon_text(.Nested, 10000)
+    let sum = 0u64
+    while b.step() {
+        let read: Option<Vec<HemaNested>> = try hemawire_toon.decode<Vec<HemaNested>>(text)
+        assert read is .Some(_)
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+pub fn bench_toonencode_nested_10000__hemawire(mut b: std.perf.Bencher) -> u64 {
+    let text = toon_text(.Nested, 10000)
+    let read: Option<Vec<HemaNested>> = try hemawire_toon.decode<Vec<HemaNested>>(text)
+    let .Some(value) = read else { assert false; return 0 }
+    let sum = 0u64
+    while b.step() {
+        let written: Option<str> = try hemawire_toon.encode(value)
+        let .Some(out) = written else { assert false; return 0 }
+        sum = sum.wrapping_add(out.len())
+    }
+    sum
+}
+pub fn bench_decode_nested_10000__sera(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Nested, 10000)
+    let sum = 0u64
+    while b.step() {
+        let read: Option<Vec<SeraNested>> = try sera_json.decode<Vec<SeraNested>>(text)
+        assert read is .Some(_)
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+pub fn bench_encode_nested_10000__sera(mut b: std.perf.Bencher) -> u64 {
+    let text = json_text(.Nested, 10000)
+    let read: Option<Vec<SeraNested>> = try sera_json.decode<Vec<SeraNested>>(text)
+    let .Some(value) = read else { assert false; return 0 }
+    let sum = 0u64
+    while b.step() {
+        let written: Option<str> = try sera_json.encode(value)
+        let .Some(out) = written else { assert false; return 0 }
+        sum = sum.wrapping_add(out.len())
+    }
+    sum
+}

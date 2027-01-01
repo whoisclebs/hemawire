@@ -1,0 +1,6 @@
+Package {
+    name: "build_std_json"
+    entry: "build_std_json.main"
+    caps: [.Stdio]
+    deps: []
+}

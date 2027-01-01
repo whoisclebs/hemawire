@@ -1,0 +1,90 @@
+/// The same shapes three times, once per derive, so that each library reads its own type.
+///
+/// HemaWire refuses unknown members by default. Sera is told to do the same; `std.Json` has no such option and
+/// ignores them. The datasets hold no unknown member.
+namespace hemawire_report
+
+@derive(std.Json)
+pub struct StdOrder {
+    pub id: u64
+    pub customer: str
+    pub total_cents: u64
+}
+
+@derive(std.Json)
+pub struct StdCustomer {
+    pub id: u64
+    pub name: str
+}
+
+@derive(std.Json)
+pub struct StdLine {
+    pub sku: str
+    pub qty: u64
+    pub price_cents: u64
+}
+
+@derive(std.Json)
+pub struct StdNested {
+    pub id: u64
+    pub customer: StdCustomer
+    pub lines: Vec<StdLine>
+}
+
+@derive(hemawire.Model)
+pub struct HemaOrder {
+    pub id: u64
+    pub customer: str
+    pub total_cents: u64
+}
+
+@derive(hemawire.Model)
+pub struct HemaCustomer {
+    pub id: u64
+    pub name: str
+}
+
+@derive(hemawire.Model)
+pub struct HemaLine {
+    pub sku: str
+    pub qty: u64
+    pub price_cents: u64
+}
+
+@derive(hemawire.Model)
+pub struct HemaNested {
+    pub id: u64
+    pub customer: HemaCustomer
+    pub lines: Vec<HemaLine>
+}
+
+@derive(sera.Model)
+@sera.Model(deny_unknown_fields)
+pub struct SeraOrder {
+    pub id: u64
+    pub customer: str
+    pub total_cents: u64
+}
+
+@derive(sera.Model)
+@sera.Model(deny_unknown_fields)
+pub struct SeraCustomer {
+    pub id: u64
+    pub name: str
+}
+
+@derive(sera.Model)
+@sera.Model(deny_unknown_fields)
+pub struct SeraLine {
+    pub sku: str
+    pub qty: u64
+    pub price_cents: u64
+}
+
+@derive(sera.Model)
+@sera.Model(deny_unknown_fields)
+pub struct SeraNested {
+    pub id: u64
+    pub customer: SeraCustomer
+    pub lines: Vec<SeraLine>
+}
