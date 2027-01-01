@@ -1,0 +1,74 @@
+namespace convert_demo
+
+// The steps of README.md, and what they refuse.
+
+priv fn report_of(result: std.Result<str, hemawire.Error>) -> str {
+    match result {
+        .Ok(_) => "accepted",
+        .Err(error) => error.report(),
+    }
+}
+
+priv fn same(a: str, b: str) -> bool fails { hemawire.Error } {
+    equivalent(hemawire_json.decode_value(a)?, hemawire_json.decode_value(b)?)
+}
+
+test "the documented round trip" {
+    let json = r#"{"store":"Recife","orders":[{"id":9007199254740993,"total":1.50},{"total":2,"id":42}]}"#
+    let toon = "store: Recife\norders[2]{id,total}:\n  9007199254740993,1.5\n  42,2"
+    let back = r#"{"store":"Recife","orders":[{"id":9007199254740993,"total":1.5},{"id":42,"total":2}]}"#
+    assert json_to_toon(json)? == toon
+    assert toon_to_json(toon)? == back
+    assert json != back
+    assert same(json, back)?
+}
+
+test "1.50 and 1.5 are one value in different bytes" {
+    let long = r#"{"amount":1.50}"#
+    let short = r#"{"amount":1.5}"#
+    assert long != short
+    assert same(long, short)?
+    assert json_to_toon(long)? == "amount: 1.5"
+    // A dynamic JSON read and write keeps the token. Only the TOON writer normalizes it.
+    assert hemawire_json.encode_value(hemawire_json.decode_value(long)?)? == long
+}
+
+test "a repeated key stops the conversion" {
+    let flat: std.Result<str, hemawire.Error> = try json_to_toon(r#"{"total":1,"total":2}"#)
+    assert report_of(flat) == "json: DuplicateKey at $$.total: expected one field, found duplicate"
+    // Also when it is nested, and when both values agree.
+    let nested: std.Result<str, hemawire.Error> = try json_to_toon(r#"{"orders":[{"id":1,"id":1}]}"#)
+    assert report_of(nested) == "json: DuplicateKey at $$.orders[0].id: expected one field, found duplicate"
+
+    let failed: std.Result<str, hemawire.Error> = try toon_to_json("total: 1\ntotal: 2")
+    let .Err(error) = failed else { assert false; return }
+    assert error.kind == .DuplicateKey
+    let row: std.Result<str, hemawire.Error> = try toon_to_json("orders[1]{id,id}:\n  1,2")
+    let .Err(column) = row else { assert false; return }
+    assert column.kind == .DuplicateKey
+}
+
+test "text that only looks like another type keeps its type" {
+    let json = r#"{"id":"9007199254740993","flag":"true","none":"null","empty":"","list":[],"nested":{}}"#
+    assert same(json, toon_to_json(json_to_toon(json)?)?)?
+}
+
+test "roots other than a struct-like object" {
+    let documents = [r#"[]"#, r#"{}"#, r#"42"#, r#""a: b""#, r#"null"#, r#"[1,"2",[true,{}],{"a":[]}]"#]
+    for i in 0..documents.len() {
+        assert same(documents[i], toon_to_json(json_to_toon(documents[i])?)?)?
+    }
+}
+
+test "equivalence does not blur different data" {
+    assert same("1e2", "100")?
+    assert same("-0", "0")?
+    assert !same("9007199254740992", "9007199254740993")?
+    assert !same(r#""1""#, "1")?
+    assert !same(r#"{"a":null}"#, "{}")?
+    assert !same("[1,2]", "[2,1]")?
+    assert !same(r#"{"a":1,"a":1}"#, r#"{"a":1,"b":2}"#)?
+    // Beyond the exponent that `canonical_number` accepts, a number is equal only to the same token.
+    assert same("1e2000000000", "1e2000000000")?
+    assert !same("1e2000000000", "10e1999999999")?
+}
