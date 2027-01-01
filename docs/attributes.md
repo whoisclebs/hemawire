@@ -1,6 +1,7 @@
 # Field attributes of derived models
 
-`@derive(hemawire.Model)` reads these from each field of a struct with named fields. They behave the same in JSON and TOON.
+`@derive(hemawire.Model)` reads these from each field of a struct with named fields, and `rename` and `alias` from each
+variant of an [enum](#enums-without-data). They behave the same in JSON and TOON.
 
 ```blood
 @derive(hemawire.Model)
@@ -42,7 +43,29 @@ pub struct Job {
 - A value that is not an object is refused under both options.
 - Fields are read in declaration order, and the first one that fails is reported.
 
+## Enums without data
+
+An enum whose variants carry no data is written as the variant name, in a string.
+
+```blood
+@derive(hemawire.Model)
+pub enum Status {
+    Open,
+    @hemawire.Model(rename: "paid-in-full", alias: "paid")
+    Paid,
+}
+```
+
+- `Status.Open` is `"Open"`. `rename` changes the name in both directions, and `alias` adds one that is only read.
+- Names are compared exactly, so `"open"` is not `"Open"`.
+- Any other string fails with `Type`, found `unknown variant`. Another JSON type, `null` included, also fails with
+  `Type`. The error lists the accepted names and never repeats the input.
+- An `Option` of an enum reads `null` as `None`.
+
 ## Refused when compiling
+
+- An enum with a variant that carries data, and `skip` or `omit_none` on a variant. Enum names and aliases follow
+  the same rules as field names.
 
 - Two fields sharing a name or alias, or an alias that repeats its own field's name.
 - An empty `rename` or `alias`.
@@ -51,4 +74,14 @@ pub struct Job {
 - `Option<Option<T>>`, and field types without a `hemawire.Model` impl (skipped fields need none).
 
 A manual `impl hemawire.Model` can still call `required`, `optional` and `or_default` for the fields it wants.
-[`qa/derive_policy/`](../qa/derive_policy/) checks this page from another package.
+[`qa/derive_policy/`](../qa/derive_policy/) and [`qa/derive_diagnostics/`](../qa/derive_diagnostics/) check this page
+from another package.
+
+## Not derived in 0.1.0
+
+These need a hand-written `impl hemawire.Model`, or are not supported:
+
+- enums with data, such as `Paid { at: u64 }`, and any tagged union form;
+- generic structs and enums;
+- maps with keys other than `str` (`std.Map<str, V>` keeps the order of its input);
+- flattening a nested model into its parent, and renaming every field by one rule.

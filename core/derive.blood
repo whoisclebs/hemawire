@@ -1,12 +1,16 @@
 namespace hemawire
 
-// Generates `Model` for structs with named fields. Scalars, lists, maps, optional values and
-// nested structs go through their own `Model` impls.
+// Generates `Model` for structs with named fields, and for enums without data
+// (derive_enum.blood). Scalars, lists, maps, optional values and nested models go through their
+// own `Model` impls.
 
 /// The deriver declared on `Model`. Every refusal happens before any code is built.
 @budget(max_steps: 2000000)
 pub fn derive(s: std.meta.Schema) -> std.meta.DerivePlan {
     try {
+        if std.meta.def_info(s, s.target).shape is .Enum { variants, .. } {
+            return derive_enum(s, variants)?
+        }
         let fields = describe_fields(s)?
         // The type checker would refuse these too, but without naming the field.
         for f in fields {

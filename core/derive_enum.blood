@@ -1,0 +1,129 @@
+namespace hemawire
+
+// `Model` for enums whose variants carry no data: each one travels as its name, in a string.
+
+/// Generate both functions for an enum. `rename` and `alias` work as on a field. Every refusal
+/// happens before any code is built.
+priv fn derive_enum(s: std.meta.Schema, variants: Vec<std.meta.Variant>) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let trait_path = std.meta.def_info(s, s.trait_def).path
+    std.meta.check_target_non_generic(s, trait_path)?
+    let target_path = std.meta.def_info(s, s.target).path
+
+    let wire_names: Vec<str> = []
+    // Every accepted spelling, and the position of the variant it belongs to.
+    let spellings: Vec<str> = []
+    let owners: Vec<u64> = []
+    for i in 0..variants.len() {
+        let v = variants[i].clone()
+        if !v.fields.is_empty() {
+            fail std.meta.Refused {
+                field: v.name.clone(),
+                reason: "variant `${v.name}` of `$target_path` carries data. Only enums without data can be derived. Write `impl hemawire.Model` by hand",
+            }
+        }
+        if std.meta.has_attr(v.attrs, "skip")? || std.meta.has_attr(v.attrs, "omit_none")? {
+            fail std.meta.Refused { field: v.name.clone(), reason: "variant `${v.name}` accepts only `rename` and `alias`" }
+        }
+        let wire_name = std.meta.attr_str(v.attrs, "rename", v.name)?
+        if wire_name == "" {
+            fail std.meta.Refused { field: v.name.clone(), reason: "rename must not be empty" }
+        }
+        let alias = std.meta.attr_str(v.attrs, "alias", "")?
+        if alias == "" && std.meta.has_attr(v.attrs, "alias")? {
+            fail std.meta.Refused { field: v.name.clone(), reason: "alias must not be empty" }
+        }
+        if alias == wire_name {
+            fail std.meta.Refused { field: v.name.clone(), reason: "alias of `${v.name}` repeats its external name `$alias`" }
+        }
+        for name in [wire_name.clone(), alias.clone()] {
+            if name == "" { continue }
+            for j in 0..spellings.len() {
+                if spellings[j] == name {
+                    let other = variants[owners[j]].name.clone()
+                    fail std.meta.Refused {
+                        field: v.name.clone(),
+                        reason: "variants `$other` and `${v.name}` use the external name `$name`",
+                    }
+                }
+            }
+            spellings.push(name.clone())
+            owners.push(i)
+        }
+        wire_names.push(wire_name)
+    }
+
+    let b = std.meta.builder(s)
+    let text_def = std.meta.declared_use(s, "hemawire.variant_text")?
+    let index_def = std.meta.declared_use(s, "hemawire.variant_index")?
+
+    // to_value(x = param 0, ctx = param 1)
+    let x = std.meta.param(mut b, 0)
+    // from_value(value = param 0, ctx = param 1)
+    let value = std.meta.param(mut b, 0)
+    let in_ctx = std.meta.param(mut b, 1)
+
+    let writes: Vec<std.meta.MatchArm> = []
+    for i in 0..variants.len() {
+        let pat = std.meta.push_pat(mut b, std.meta.PatNode.Variant { ty: s.target, variant: variants[i].name.clone(), fields: [] })
+        let wire = std.meta.str_lit(mut b, wire_names[i].clone())
+        writes.push(arm(mut b, pat, quote { $text_def($wire) }))
+    }
+    let write = std.meta.push_expr(mut b, std.meta.ExprNode.Match { scrutinee: x, arms: writes })
+
+    let names: Vec<std.meta.Expr> = []
+    for name in spellings {
+        let text = std.meta.str_lit(mut b, name.clone())
+        names.push(quote { $text })
+    }
+    let reads: Vec<std.meta.MatchArm> = []
+    for j in 0..spellings.len() {
+        // The last spelling takes the wildcard: `variant_index` returns no other number.
+        let pat = if j + 1 == spellings.len() {
+            std.meta.push_pat(mut b, std.meta.PatNode.Wildcard)
+        } else {
+            std.meta.push_pat(mut b, std.meta.PatNode.U64 { value: j })
+        }
+        let made = std.meta.push_expr(mut b, std.meta.ExprNode.EnumInit {
+            ty: s.target, type_args: [], variant: variants[owners[j]].name.clone(), fields: [],
+        })
+        reads.push(arm(mut b, pat, made))
+    }
+    let found = quote { $index_def($value, [..$names], $in_ctx)? }
+    let read = std.meta.push_expr(mut b, std.meta.ExprNode.Match { scrutinee: found, arms: reads })
+
+    std.meta.emit(b, [
+        std.meta.ImplFn { name: "to_value", overflow: .Default, body: write },
+        std.meta.ImplFn { name: "from_value", overflow: .Default, body: read },
+    ])
+}
+
+priv fn arm(mut b: std.meta.Builder, pat: std.meta.Pat, body: std.meta.Expr) -> std.meta.MatchArm {
+    let guard = std.meta.unit(mut b)
+    std.meta.MatchArm { pat, has_guard: false, guard, body }
+}
+
+/// The wire form of a unit variant.
+pub fn variant_text(name: str) -> std.json.Value {
+    .Str(name.clone())
+}
+
+/// The position of the string `value` in `names`. Names are compared exactly. The error lists
+/// the accepted names, and never the text that was found.
+pub fn variant_index(value: std.json.Value, names: Vec<str>, ctx: Context) -> u64 from {} fails { Error } {
+    let .Str(text) = value else {
+        fail Error { kind: .Type, context: ctx.clone(), expected: one_of(names), found: type_name(value) }
+    }
+    for i in 0..names.len() {
+        if names[i] == text { return i }
+    }
+    fail Error { kind: .Type, context: ctx.clone(), expected: one_of(names), found: "unknown variant" }
+}
+
+priv fn one_of(names: Vec<str>) -> str {
+    let out: str = "one of "
+    for i in 0..names.len() {
+        if i > 0 { out.push(", ") }
+        out.push(names[i])
+    }
+    out
+}
