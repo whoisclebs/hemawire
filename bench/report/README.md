@@ -1,10 +1,13 @@
 # HemaWire next to `std.Json`, Sera and `toon-blood` (J5)
 
+**Status: this is the baseline from before the optimization of
+[#112](https://github.com/whoisclebs/hemawire/issues/112).** The comparison to publish comes from a rerun after it.
+
 How long the same work on the same bytes takes, what it allocates and what it costs to build
 ([#45](https://github.com/whoisclebs/hemawire/issues/45), following [the protocol](../protocol.md)).
 
 **In short: HemaWire is the slowest of the three for typed JSON**, by about 6 to 8 times against Sera and 14 to 25
-times against `std.Json` on the largest sets. [#112](https://github.com/whoisclebs/hemawire/issues/112) tracks that.
+times against `std.Json` on the largest sets.
 These figures describe one shared virtual machine and synthetic data. They are not a general speed claim.
 
 ## Run it
@@ -13,7 +16,7 @@ Blood 0.0.30, Clang, Python 3, Git and network access, from anywhere in the repo
 
 ```sh
 bench/report/run.sh            # records to bench/report/out/, which is not committed
-bench/report/run.sh DIR        # records to DIR
+bench/report/run.sh DIR        # records to DIR, e.g. to keep results/ as it is
 ```
 
 `RUNS` (5), `SAMPLES` (15) and `BUILDS` (3) set the repetitions. The script copies the packages into a temporary
