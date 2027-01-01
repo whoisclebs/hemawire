@@ -1,0 +1,147 @@
+# Module contracts for 0.1.0
+
+Accepted in A1. The reasons are in [accepted.md](../decisions/accepted.md). A signature below is the interface other
+tasks may build against. Change it through the integrator, in the same PR that changes this file. Today `core/` has only
+`Model`, `to_value`, `from_value`, `required`, `Context`, `Segment`, `Position`, `Error`, five `ErrorKind`s and the `u64` impl.
+
+## Layers
+
+```text
+hemawire_json ──┐
+                ├──> hemawire (core) ──> std
+hemawire_toon ──┘
+      └──> toon (writer only, pinned)
+```
+
+All three declare `caps: []`. Adapters never import each other. No global mutable state, no I/O.
+
+## Core: `hemawire`
+
+```blood
+// Unchanged, plus the deriver annotation.
+@deriver(hemawire.derive, attrs: hemawire.Attrs,
+    uses: [hemawire.required, hemawire.optional, hemawire.object, hemawire.deny_unknown, hemawire.Context.field])
+pub trait Model {
+    fn to_value(x: Self, ctx: Context) -> std.json.Value from {} fails { Error }
+    fn from_value(value: std.json.Value, ctx: Context) -> Self from {} fails { Error }
+}
+
+@derive(Copy, Eq, Show)
+pub enum UnknownFields { Reject, Ignore }
+
+pub struct Context {
+    pub format: Format = .Value
+    pub segments: Vec<Segment> = []
+    pub position: Option<Position> = .None
+    pub unknown: UnknownFields = .Reject      // new. `field` and `index` keep it
+}
+
+@derive(Copy, Eq, Show)
+pub enum ErrorKind { Type, Range, Missing, DuplicateKey, Syntax, Unknown, Limit }
+
+pub struct Limits {
+    pub max_bytes: u64 = 16_777_216           // input size
+    pub max_depth: u64 = 128                  // nested containers. Values above 128 are refused
+    pub max_members: u64 = 10_000             // members of one object
+}
+
+// Helpers for derived and manual models
+pub fn required<T: Model>(value: std.json.Value, name: str, ctx: Context) -> T from {} fails { Error }
+pub fn optional<T: Model>(value: std.json.Value, name: str, ctx: Context) -> Option<T> from {} fails { Error }
+pub fn or_default<T: Model>(value: std.json.Value, name: str, fallback: T, ctx: Context) -> T from {} fails { Error }
+pub fn deny_unknown(value: std.json.Value, names: Vec<str>, ctx: Context) fails { Error }
+pub fn object(keys: Vec<str>, values: Vec<std.json.Value>) -> std.json.Value
+
+// Used by both adapters
+pub fn check_tree(value: std.json.Value, ctx: Context, limits: Limits) fails { Error }
+pub fn canonical_number(text: str) -> Option<str>      // TOON 4.4 section 2 form, computed on digits
+
+// Impls: bool, str, i64, u64, f64 (finite), Vec<T>, Option<T>, std.Map<str, V>
+```
+
+Invariants:
+
+- Integers never pass through `f64`. A number token is validated, then converted once.
+- Fields are read by walking members in order. Never `get`, which hides a repeated key.
+- `optional` returns `None` for a missing key and for `null`. `or_default` uses the fallback only for a missing key.
+- `deny_unknown` runs before the fields are read and does nothing under `UnknownFields.Ignore`. A manual projection
+  that does not call it keeps ignoring extra keys.
+- `check_tree` fails on a number token that is not valid JSON (`Syntax`), unpaired keys and values (`Syntax`), a
+  repeated key (`DuplicateKey`) and an exceeded limit (`Limit`). Adapters call it before writing.
+- Writing a non-finite `f64` fails with `Range`. It never becomes `null`.
+- `canonical_number` returns `None` for an invalid token or an exponent beyond one billion.
+- An error carries category, format, path, expected and found. Never the document or a field value.
+- Lines and byte columns start at 1, list indexes at 0.
+
+The field matrix in [values.md](../decisions/values.md#field-mapping) is accepted. `Option<Option<T>>` is refused.
+The deriver accepts `rename` in D2. D3 adds alias, default, omission of `None` and skip. D4 adds unit enums.
+
+## JSON: `hemawire_json`
+
+```blood
+pub struct DecodeOptions {
+    pub unknown: hemawire.UnknownFields = .Reject
+    pub limits: hemawire.Limits = hemawire.Limits {}
+}
+pub struct EncodeOptions { pub limits: hemawire.Limits = hemawire.Limits {} }
+
+pub fn decode_value_bytes(input: [u8], options: DecodeOptions = DecodeOptions {}) -> std.json.Value from {} fails { hemawire.Error }
+pub fn decode_value(input: str, options: DecodeOptions = DecodeOptions {}) -> std.json.Value from {} fails { hemawire.Error }
+pub fn encode_value(value: std.json.Value, options: EncodeOptions = EncodeOptions {}) -> str from {} fails { hemawire.Error }
+
+pub fn decode<T: hemawire.Model>(input: str, options: DecodeOptions = DecodeOptions {}) -> T from {} fails { hemawire.Error }
+pub fn encode<T: hemawire.Model>(value: T, options: EncodeOptions = EncodeOptions {}) -> str from {} fails { hemawire.Error }
+```
+
+- Exactly one document. Output is compact JSON.
+- `std.json.Bad` never escapes. It becomes `Syntax` (or `Limit` for size and depth) with `format: .Json` and the
+  position from `Bad.location` when there is one. Errors from the model have no position in 0.1.0.
+- Invalid UTF-8, a byte order mark and lone surrogates are rejected.
+
+## TOON: `hemawire_toon`
+
+```blood
+@derive(Copy, Eq, Show)
+pub enum Delimiter { Comma, Tab, Pipe }
+
+pub struct DecodeOptions {
+    pub strict: bool = true
+    pub indent: u64 = 2
+    pub unknown: hemawire.UnknownFields = .Reject
+    pub limits: hemawire.Limits = hemawire.Limits {}
+}
+pub struct EncodeOptions {
+    pub indent: u64 = 2
+    pub delimiter: Delimiter = .Comma
+    pub limits: hemawire.Limits = hemawire.Limits {}
+}
+
+pub fn decode_value_bytes(input: [u8], options: DecodeOptions = DecodeOptions {}) -> std.json.Value from {} fails { hemawire.Error }
+pub fn decode_value(input: str, options: DecodeOptions = DecodeOptions {}) -> std.json.Value from {} fails { hemawire.Error }
+pub fn encode_value(value: std.json.Value, options: EncodeOptions = EncodeOptions {}) -> str from {} fails { hemawire.Error }
+
+pub fn decode<T: hemawire.Model>(input: str, options: DecodeOptions = DecodeOptions {}) -> T from {} fails { hemawire.Error }
+pub fn encode<T: hemawire.Model>(value: T, options: EncodeOptions = EncodeOptions {}) -> str from {} fails { hemawire.Error }
+
+// Internal, between the reader and the typed entry point
+struct Located {
+    value: std.json.Value
+    positions: std.Map<str, hemawire.Position>      // key: hemawire.Context.path()
+}
+```
+
+Reader:
+
+- Keeps the number token as written, except that a negative zero becomes `0`. It never calls `parse_f64`.
+- Records the position from the original line, before trimming or unescaping.
+- `decode` fills a model error that has no position from the entry for its path, or else its nearest ancestor.
+- Never reserves memory from a declared length. `strict: false` applies only the recoveries of TOON 4.4 section 14.4.
+  Under it a repeated key is resolved before the model can see it.
+
+Writer:
+
+- `check_tree`, then build `toon.Value` from the ordered tree, numbers through `canonical_number` and
+  `toon.raw_string`. Never build `toon.Value.Number`. No `toon` type appears in a public signature.
+- Keep the [adapter prototype](../../experiments/toon_encode/adapter.blood)'s duplicate check, because `toon.Value`
+  objects are maps.
+- Targets `toon-spec: 4.4`.

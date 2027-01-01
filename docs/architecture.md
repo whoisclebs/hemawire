@@ -47,3 +47,8 @@ The [order fixtures](../examples/fixtures) describe the next milestone. The vali
 | [TOON 4.4](https://github.com/toon-format/spec/tree/d09c3d33e37389345a74bd96981eb96dd9be6c5e/tests/fixtures) | MIT | 160 encode and 404 decode fixtures, including 158 expected errors |
 
 These are inventory counts. The external suites have yet to run. Track TOON cases by fixture path and index, honor per-case options and keep model errors separate from grammar errors.
+
+## Accepted design for 0.1.0
+
+The sections above describe what runs today. [The module contracts](architecture/contracts.md),
+[the ownership map](architecture/ownership.md) and [the decisions](decisions/accepted.md) describe what 0.1.0 builds.
