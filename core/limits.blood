@@ -1,0 +1,30 @@
+namespace hemawire
+
+// Resource limits. Each one accepts its own value and refuses the next, with `ErrorKind.Limit`.
+
+/// Bounds on untrusted input. Adapters check `max_bytes` before reading.
+/// The defaults are choices, not measurements.
+@derive(Copy, Eq, Show)
+pub struct Limits {
+    /// Input size in bytes.
+    pub max_bytes: u64 = 16_777_216
+    /// Nested objects and lists. A scalar document has depth 0. Settings above 128 are refused.
+    pub max_depth: u64 = 128
+    /// Members of one object.
+    pub max_members: u64 = 10_000
+}
+
+/// Refuse a setting that the recursive walks cannot honour.
+fn check_settings(ctx: Context, limits: Limits) fails { Error } {
+    if limits.max_depth > 128 {
+        fail Error { kind: .Limit, context: ctx.clone(), expected: "max_depth of at most 128", found: "a larger setting" }
+    }
+}
+
+/// What an adapter checks before it reads a byte of input: the settings, then the size in bytes.
+pub fn check_input(length: u64, ctx: Context, limits: Limits) fails { Error } {
+    check_settings(ctx, limits)?
+    if length > limits.max_bytes {
+        fail Error { kind: .Limit, context: ctx.clone(), expected: "at most ${limits.max_bytes} bytes", found: "larger input" }
+    }
+}

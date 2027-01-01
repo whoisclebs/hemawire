@@ -1,6 +1,13 @@
 namespace hemawire
 
 /// Why a public function failed.
+///
+/// - `Syntax`: the text, or a hand-built node, is not well formed.
+/// - `Type`: a value of another type, including a non-object where an object is needed.
+/// - `Missing` and `Unknown`: the shape of an object differs from the model.
+/// - `DuplicateKey`: a key appears twice.
+/// - `Range`: a number does not fit the target type.
+/// - `Limit`: a resource bound or a setting was exceeded.
 @derive(Copy, Eq, Show)
 pub enum ErrorKind { Type, Range, Missing, DuplicateKey, Syntax, Unknown, Limit }
 
@@ -12,4 +19,53 @@ pub struct Error {
     pub context: Context
     pub expected: str
     pub found: str
+}
+
+/// One line for logs: format, kind, path, position when known, expected and found. It holds no value
+/// from the document. The path does hold its keys, each cut after 64 bytes; `context.path()` has
+/// them whole.
+pub fn Error.report(error: Error) -> str {
+    let format = match error.context.format {
+        .Value => "value",
+        .Json => "json",
+        .Toon => "toon",
+    }
+    let kind = match error.kind {
+        .Type => "Type",
+        .Range => "Range",
+        .Missing => "Missing",
+        .DuplicateKey => "DuplicateKey",
+        .Syntax => "Syntax",
+        .Unknown => "Unknown",
+        .Limit => "Limit",
+    }
+    let position = match error.context.position {
+        .Some(at) => " (line ${at.line}, column ${at.column})",
+        .None => "",
+    }
+    let path = render_path(error.context.segments, 64)
+    "$format: $kind at $path$position: expected ${error.expected}, found ${error.found}"
+}
+
+/// Add the source position to an error from a model. `positions` is keyed by `Context.path()`. A path
+/// without an entry, such as a missing field, takes that of its nearest ancestor. A position that is
+/// already set is kept, and the path never changes.
+pub fn Error.locate(error: Error, positions: std.Map<str, Position>) -> Error {
+    if error.context.position is .Some(_) { return error.clone() }
+    let segments = error.context.segments.clone()
+    while true {
+        let prefix = Context { segments: segments.clone() }
+        if position_of(positions, prefix.path()) is .Some(at) {
+            let context = error.context.at(at.line, at.column)
+            return Error { context, ..error.clone() }
+        }
+        if segments.is_empty() { break }
+        let popped: std.Result<Segment, std.NotFound> = try segments.pop()
+        assert popped.is_ok()
+    }
+    error.clone()
+}
+
+priv fn position_of(positions: std.Map<str, Position>, path: str) -> Option<Position> {
+    try { .Some(positions.get(path)?) } catch { std.NotFound { .. } => .None }
 }
