@@ -228,7 +228,8 @@ The `duplicates` option of each decode call chooses what happens instead:
 Dropping a value loses data without a word, so keep the default for data you did not write.
 
 - The kept value takes the place of the first occurrence, which matters for the order of a `std.Map`.
-- A field given by both its name and its alias follows the same option, in the order of the document.
+- A field given by both its name and its alias follows the same option. "First" and "last" are decided by where each of
+  the two keys first appears, so in `name`, `alias`, `name` the alias is the last.
 - A discarded value must still be well formed, but no model reads it.
 - In TOON the option also covers keyed table entries and repeated column names. `.KeepFirst` and `.KeepLast` then
   accept, even with `strict: true`, documents that TOON 4.4 refuses.
