@@ -1,0 +1,59 @@
+/// What the TOON reader spends on input shapes that stress it (R4). The input is built before the timed loop, so
+/// nothing here reads a disk. `bytes` of every shape is in README.md.
+namespace hemawire_decode_bench
+
+priv fn repeat(unit: str, times: u64) -> str {
+    let out = ""
+    for _ in 0..times { out.push(unit) }
+    out
+}
+
+priv fn inline_array(count: u64) -> str { "[$count]: 1${repeat(",1", count - 1)}" }
+
+priv fn table(rows: u64) -> str { "[$rows]{a,b}:${repeat("\n  1,2", rows)}" }
+
+priv fn list(items: u64) -> str { "[$items]:${repeat("\n  - 1", items)}" }
+
+/// An inline array of `count` numbers under `depth` objects.
+priv fn under(depth: u64, count: u64) -> str {
+    let out = ""
+    for i in 0..depth { out.push("${repeat("  ", i)}a:\n") }
+    out.push("${repeat("  ", depth)}x[$count]: 1${repeat(",1", count - 1)}")
+    out
+}
+
+/// A key of `length` bytes over `count` values, which makes every recorded path that long.
+priv fn long_key(length: u64, count: u64) -> str {
+    "${repeat("k", length)}[$count]: 1${repeat(",1", count - 1)}"
+}
+
+/// Every run ends the same way: a value, or an error when the shape declares what it does not hold.
+priv fn measure(mut b: std.perf.Bencher, input: str, accepted: bool) -> u64 {
+    let sum = 0u64
+    while b.step() {
+        let read = match try hemawire_toon.decode_value(input) {
+            .Ok(_) => true,
+            .Err(_) => false,
+        }
+        assert read == accepted
+        sum = sum.wrapping_add(input.len())
+    }
+    sum
+}
+
+pub fn bench_inline_10000(mut b: std.perf.Bencher) -> u64 { measure(mut b, inline_array(10_000), true) }
+pub fn bench_inline_100000(mut b: std.perf.Bencher) -> u64 { measure(mut b, inline_array(100_000), true) }
+pub fn bench_table_10000(mut b: std.perf.Bencher) -> u64 { measure(mut b, table(10_000), true) }
+pub fn bench_table_100000(mut b: std.perf.Bencher) -> u64 { measure(mut b, table(100_000), true) }
+pub fn bench_list_10000(mut b: std.perf.Bencher) -> u64 { measure(mut b, list(10_000), true) }
+pub fn bench_list_100000(mut b: std.perf.Bencher) -> u64 { measure(mut b, list(100_000), true) }
+
+pub fn bench_depth_001_values_100000(mut b: std.perf.Bencher) -> u64 { measure(mut b, under(1, 100_000), true) }
+pub fn bench_depth_064_values_100000(mut b: std.perf.Bencher) -> u64 { measure(mut b, under(64, 100_000), true) }
+pub fn bench_depth_126_values_100000(mut b: std.perf.Bencher) -> u64 { measure(mut b, under(126, 100_000), true) }
+
+pub fn bench_declared_1(mut b: std.perf.Bencher) -> u64 { measure(mut b, "[1]{a}:", false) }
+pub fn bench_declared_999999999999(mut b: std.perf.Bencher) -> u64 { measure(mut b, "[999999999999]{a}:", false) }
+
+pub fn bench_long_key_1000_paths(mut b: std.perf.Bencher) -> u64 { measure(mut b, long_key(65_536, 1_000), true) }
+pub fn bench_long_key_2000_paths(mut b: std.perf.Bencher) -> u64 { measure(mut b, long_key(65_536, 2_000), true) }

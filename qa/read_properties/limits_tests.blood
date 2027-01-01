@@ -1,0 +1,135 @@
+/// Inputs outside the limits end in a `hemawire.Error`, and a declared length costs nothing on its own.
+namespace read_properties
+
+priv fn outcome(input: str, options: hemawire_toon.DecodeOptions = hemawire_toon.DecodeOptions {}) -> str {
+    match try hemawire_toon.decode_value(input, options) {
+        .Ok(_) => "ok",
+        .Err(error) => kind_name(error.kind),
+    }
+}
+
+/// `levels` objects, one inside the next, around a scalar field. The root is the first.
+priv fn nested_objects(levels: u64) -> str {
+    let out = ""
+    for i in 0..levels - 1 { out.push("${repeat("  ", i)}a:\n") }
+    out.push("${repeat("  ", levels - 1)}a: 1")
+    out
+}
+
+/// `levels` lists, each the only item of the one before.
+priv fn nested_lists(levels: u64) -> str {
+    let out = "[1]:"
+    for i in 1..levels { out.push("\n${repeat("  ", i)}- [1]:") }
+    out.push("\n${repeat("  ", levels)}- 1")
+    out
+}
+
+/// A table whose header nests `levels` field groups, which makes the root list, the row and the groups.
+priv fn nested_groups(levels: u64) -> str {
+    "[1]{${repeat("g{", levels)}a${repeat("}", levels)}}:\n  1"
+}
+
+test "nesting of every form passes at max_depth and is refused one above" (seed: u64) {
+    let r = Rng { state: seed }
+    for _ in 0..4 {
+        let depth = 3 + r.below(62)
+        let options = hemawire_toon.DecodeOptions { limits: .{ max_depth: depth } }
+        std.test.assert_eq("objects $depth", outcome(nested_objects(depth), options), "ok")
+        std.test.assert_eq("objects ${depth + 1}", outcome(nested_objects(depth + 1), options), "Limit")
+        std.test.assert_eq("lists $depth", outcome(nested_lists(depth), options), "ok")
+        std.test.assert_eq("lists ${depth + 1}", outcome(nested_lists(depth + 1), options), "Limit")
+        // The list and the row are the first two containers.
+        std.test.assert_eq("groups $depth", outcome(nested_groups(depth - 2), options), "ok")
+        std.test.assert_eq("groups ${depth + 1}", outcome(nested_groups(depth - 1), options), "Limit")
+    }
+}
+
+test "nesting far past the limit ends in an error and not in a stack overflow" {
+    assert outcome(nested_objects(2000)) == "Limit"
+    assert outcome(nested_lists(2000)) == "Limit"
+    assert outcome(nested_groups(100_000)) == "Limit"
+    assert outcome("a: 1", .{ limits: .{ max_depth: 129 } }) == "Limit"
+}
+
+test "a declared length that the content does not meet fails, however large" {
+    // Reserving any of these would need terabytes, so a reader that did would not get to its error.
+    for count in ["2", "1000000", "999999999999", "18446744073709551616", "99999999999999999999999999"] {
+        std.test.assert_eq(count, outcome("[$count]: 1"), "Syntax")
+        std.test.assert_eq(count, outcome("[$count]:"), "Syntax")
+        std.test.assert_eq(count, outcome("[$count]{a}:\n  1"), "Syntax")
+        std.test.assert_eq(count, outcome("[$count:]{a}:\n  k: 1"), "Syntax")
+        std.test.assert_eq(count, outcome("a[$count]:\n  - 1"), "Syntax")
+    }
+}
+
+test "random declared lengths are accepted only when they are the real ones" (seed: u64) {
+    let r = Rng { state: seed }
+    for _ in 0..200 {
+        let present = r.below(20)
+        let declared = if r.below(4) == 0 { present } else { r.below(40) }
+        let rows = "${repeat("\n  1", present)}"
+        let expected = if declared == present { "ok" } else { "Syntax" }
+        std.test.assert_eq("table $declared/$present", outcome("[$declared]{a}:$rows"), expected)
+        // Permissive mode counts what is there.
+        std.test.assert_eq("permissive $declared/$present", outcome("[$declared]{a}:$rows", .{ strict: false }), "ok")
+    }
+}
+
+test "members pass at max_members and are refused one above, in every form that makes them" {
+    let options = hemawire_toon.DecodeOptions { limits: .{ max_members: 50 } }
+    for count in [50u64, 51u64] {
+        let fields = ""
+        let entries = "[$count:]{a}:"
+        let columns = ""
+        let cells = ""
+        for i in 0..count {
+            fields.push("k$i: 1\n")
+            entries.push("\n  k$i: 1")
+            if i > 0 {
+                columns.push(",")
+                cells.push(",")
+            }
+            columns.push("k$i")
+            cells.push("1")
+        }
+        let expected = if count == 50 { "ok" } else { "Limit" }
+        std.test.assert_eq("fields $count", outcome(fields, options), expected)
+        std.test.assert_eq("entries $count", outcome(entries, options), expected)
+        std.test.assert_eq("columns $count", outcome("[1]{$columns}:\n  $cells", options), expected)
+    }
+}
+
+/// The error of the model for a text among the numbers of a list under a key of `length` bytes.
+priv fn under_long_key(length: u64, count: u64, bad: u64) -> str {
+    let key = repeat("k", length)
+    let input = "$key[$count]: "
+    for i in 0..count {
+        if i > 0 { input.push(",") }
+        input.push(if i == bad { "x" } else { "1" })
+    }
+    match try hemawire_toon.decode<std.Map<str, Vec<u64>>>(input) {
+        .Ok(_) => "ok",
+        .Err(error) => {
+            let at = error.context.position ?? hemawire.Position { line: 0, column: 0 }
+            // The column of the item itself, or 1 for the key that the list belongs to.
+            let column = if at.column == 1 { "key" } else if at.column == length + "[$count]: ".len() + 2 * bad + 1 { "item" } else { "${at.column}" }
+            "${kind_name(error.kind)} $column"
+        },
+    }
+}
+
+test "positions are kept up to 64 MiB of paths, and an error past that takes an ancestor's" {
+    let budget: u64 = 67_108_864
+    let length: u64 = 65_536
+    // The paths are `$$`, `$$.kkk…` and then `$$.kkk…[i]` for each item.
+    let used = 1 + (length + 2)
+    let last: u64 = 0
+    while used + (length + 2) + "[$last]".len() <= budget {
+        used += (length + 2) + "[$last]".len()
+        last += 1
+    }
+    // `last` is now the number of items that fit.
+    assert last > 1000 && last < 1100
+    std.test.assert_eq("last item that fits", under_long_key(length, 1100, last - 1), "Type item")
+    std.test.assert_eq("first item past the budget", under_long_key(length, 1100, last), "Type key")
+}
