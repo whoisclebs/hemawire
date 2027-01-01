@@ -31,7 +31,7 @@
 - **Identifique o pedido com erro.** Um erro `Range` em `$[1].id` indica que o ID do segundo pedido não cabe em um `u64`.
 - **Leia só os campos que interessam.** O [modelo `Reference`](examples/reference.blood) lê apenas o `id` de cada pedido. Mesmo ignorando `customer` e `total_cents`, ele verifica se o campo `id` aparece exatamente uma vez.
 
-> A HemaWire está em pré-1.0. Hoje você implementa `hemawire.Model` manualmente. Os pacotes [JSON](json/contract_tests.blood) e [TOON](toon/contract_tests.blood) contêm testes de contrato. Estão nos planos a leitura e a escrita nos dois formatos e o suporte a `@derive(hemawire.Model)`.
+> A HemaWire está em pré-1.0. Hoje você pode usar `@derive(hemawire.Model)` em structs com campos nomeados, com `rename`, ou implementar `hemawire.Model` manualmente. Modelos derivados rejeitam, por padrão, campos não declarados. Os pacotes [JSON](json/contract_tests.blood) e [TOON](toon/contract_tests.blood) contêm testes de contrato. Estão nos planos a leitura e a escrita nos dois formatos.
 
 <details>
 <summary>Compatibilidade com o Blood 0.0.30</summary>

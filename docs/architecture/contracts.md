@@ -2,7 +2,7 @@
 
 Accepted in A1. The reasons are in [accepted.md](../decisions/accepted.md). A signature below is the interface other
 tasks may build against. Change it through the integrator, in the same PR that changes this file. Today `core/` has everything in
-the block below except the `@deriver` annotation (D2) and `canonical_number` (C3).
+the block below except `canonical_number` (C3).
 
 ## Layers
 
@@ -18,7 +18,7 @@ All three declare `caps: []`. Adapters never import each other. No global mutabl
 ## Core: `hemawire`
 
 ```blood
-// Unchanged, plus the deriver annotation.
+// Derivable for structs with named fields.
 @deriver(hemawire.derive, attrs: hemawire.Attrs,
     uses: [hemawire.required, hemawire.optional, hemawire.or_default, hemawire.deny_unknown,
         hemawire.object, hemawire.Context.field])

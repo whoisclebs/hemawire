@@ -1,0 +1,65 @@
+namespace hemawire
+
+// Generates `Model` for structs with named fields. Scalars, lists, maps, optional values and
+// nested structs go through their own `Model` impls.
+
+/// The deriver declared on `Model`. Every refusal happens before any code is built.
+@budget(max_steps: 200000)
+pub fn derive(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try {
+        let fields = describe_fields(s)?
+        // The type checker would refuse these too, but without naming the field.
+        for f in fields {
+            if !std.meta.has_impl(s, f.ty) {
+                let target = std.meta.def_info(s, s.target).path
+                fail std.meta.Refused {
+                    field: f.name.clone(),
+                    reason: "field `${f.name}` of `$target` has a type without a `hemawire.Model` impl. Use a supported type or write `impl hemawire.Model` by hand",
+                }
+            }
+        }
+        let b = std.meta.builder(s)
+        let required_def = std.meta.declared_use(s, "hemawire.required")?
+        let optional_def = std.meta.declared_use(s, "hemawire.optional")?
+        let unknown_def = std.meta.declared_use(s, "hemawire.deny_unknown")?
+        let object_def = std.meta.declared_use(s, "hemawire.object")?
+        let field_def = std.meta.declared_use(s, "hemawire.Context.field")?
+
+        // to_value(x = param 0, ctx = param 1)
+        let x = std.meta.param(mut b, 0)
+        let out_ctx = std.meta.param(mut b, 1)
+        // from_value(value = param 0, ctx = param 1)
+        let value = std.meta.param(mut b, 0)
+        let in_ctx = std.meta.param(mut b, 1)
+
+        let trait_def = s.trait_def
+        let keys: Vec<std.meta.Expr> = []
+        let values: Vec<std.meta.Expr> = []
+        let inits: Vec<std.meta.FieldInit> = []
+        for f in fields {
+            let member = f.name.clone()
+            let wire = std.meta.str_lit(mut b, f.wire_name.clone())
+            keys.push(quote { $wire })
+            values.push(quote { $trait_def.to_value($x.$member, $field_def($out_ctx, $wire))? })
+            let read = if f.optional {
+                quote { $optional_def($value, $wire, $in_ctx)? }
+            } else {
+                quote { $required_def($value, $wire, $in_ctx)? }
+            }
+            inits.push(std.meta.FieldInit { name: f.name.clone(), value: read })
+        }
+
+        let write = quote { $object_def([..$keys], [..$values]) }
+        let target = s.target
+        let read = quote {
+            $unknown_def($value, [..$keys], $in_ctx)?
+            $target { ..$inits }
+        }
+        std.meta.emit(b, [
+            std.meta.ImplFn { name: "to_value", overflow: .Default, body: write },
+            std.meta.ImplFn { name: "from_value", overflow: .Default, body: read },
+        ])
+    } catch {
+        std.meta.Refused { field, reason } => .Refuse { field, reason },
+    }
+}

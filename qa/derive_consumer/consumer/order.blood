@@ -1,0 +1,28 @@
+namespace derive_consumer
+
+/// Declared once. Both directions come from the derive.
+@derive(hemawire.Model)
+pub struct Order {
+    pub id: u64
+    @hemawire.Model(rename: "customerName")
+    pub customer: str
+    pub lines: Vec<derive_catalog.Line>
+    pub note: Option<str>
+}
+
+/// The other supported field types, and field names that match the parameters of `Model`.
+@derive(hemawire.Model)
+pub struct Every {
+    pub value: bool
+    pub ctx: i64
+    pub x: f64
+    pub labels: std.Map<str, u64>
+    pub nested: Option<Vec<Vec<Option<str>>>>
+    pub order: Option<Order>
+}
+
+/// A type may contain itself through a list.
+@derive(hemawire.Model)
+pub struct Tree {
+    pub children: Vec<Tree>
+}
