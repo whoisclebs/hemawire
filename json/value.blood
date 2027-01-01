@@ -2,22 +2,52 @@ namespace hemawire_json
 
 // Dynamic JSON over `std.json`. `std.json.Bad` stops here.
 
+/// True when `input` contains `\uD8..` through `\uDF..` (any case). False positives such as
+/// `\\ud800` only take the checking pass, which agrees with the single pass on every other input.
+priv fn may_have_surrogate_escape(input: [u8]) -> bool {
+    if input.len() < 4 { return false }
+    let limit = input.len() - 3
+    for i in 0..limit {
+        if input[i] == '\\' && input[i + 1] == 'u' {
+            let c2 = input[i + 2]
+            if c2 == 'd' || c2 == 'D' {
+                let c3 = input[i + 3]
+                if (c3 >= '8' && c3 <= '9') || (c3 >= 'a' && c3 <= 'f') || (c3 >= 'A' && c3 <= 'F') {
+                    return true
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Check input limits and parse JSON into `std.json.Value` without checking `max_members` or duplicates.
+fn parse_raw_bytes(input: [u8], limits: hemawire.Limits) -> std.json.Value from {} fails { hemawire.Error } {
+    let ctx = hemawire.Context { format: .Json }
+    hemawire.check_input(input.len(), ctx, limits)?
+    // `Value` replaces a lone surrogate with U+FFFD and cannot refuse it, so a first pass runs
+    // whenever the bytes may contain a surrogate escape. That pass cannot build the value: `Doc` rewrites decimals.
+    if may_have_surrogate_escape(input) {
+        let checked = try std.json.Doc.parse_bytes_with(input, .{ max_depth: limits.max_depth, surrogates: .Reject })
+        if checked is .Err(bad) { fail syntax_error(bad, input) }
+    }
+    let parsed = try std.json.decode_value_bytes(input, limits.max_depth)
+    match parsed {
+        .Ok(value) => value,
+        .Err(bad) => {
+            // Preserve the exact `expected`/`found`/position reported by `Doc.parse_bytes_with`.
+            let checked = try std.json.Doc.parse_bytes_with(input, .{ max_depth: limits.max_depth, surrogates: .Reject })
+            if checked is .Err(doc_bad) { fail syntax_error(doc_bad, input) }
+            fail syntax_error(bad, input)
+        },
+    }
+}
+
 /// Read exactly one document. Keeps member order, repeated keys and number tokens as written.
 /// `encode_value` and `hemawire.check_tree` refuse repeated keys.
 pub fn decode_value_bytes(input: [u8], options: DecodeOptions = DecodeOptions {}) -> std.json.Value from {} fails { hemawire.Error } {
-    let limits = options.limits
-    let ctx = hemawire.Context { format: .Json }
-    hemawire.check_input(input.len(), ctx, limits)?
-    // `Value` replaces a lone surrogate with U+FFFD and cannot refuse it, so a first pass does.
-    // That pass cannot build the value: `Doc` rewrites decimals.
-    let checked = try std.json.Doc.parse_bytes_with(input, .{ max_depth: limits.max_depth, surrogates: .Reject })
-    if checked is .Err(bad) { fail syntax_error(bad, input) }
-    let parsed = try std.json.decode_value_bytes(input, limits.max_depth)
-    let value = match parsed {
-        .Ok(value) => value,
-        .Err(bad) => fail syntax_error(bad, input),
-    }
-    check_members(value, ctx, limits.max_members)?
+    let value = parse_raw_bytes(input, options.limits)?
+    check_members(value, options.limits.max_members)?
     value
 }
 
@@ -79,21 +109,118 @@ priv fn token_name(token: std.json.Token) -> str {
     }
 }
 
+priv struct PathFault {
+    kind: hemawire.ErrorKind
+    segments_rev: Vec<hemawire.Segment>
+    expected: str
+    found: str
+}
+
+priv fn path_fault_with(fault: PathFault, seg: hemawire.Segment) -> PathFault {
+    let segments_rev = fault.segments_rev.clone()
+    segments_rev.push(seg.clone())
+    PathFault { kind: fault.kind, segments_rev, expected: fault.expected.clone(), found: fault.found.clone() }
+}
+
+priv fn to_json_error(fault: PathFault) -> hemawire.Error {
+    let segments: Vec<hemawire.Segment> = []
+    let count = fault.segments_rev.len()
+    for i in 0..count {
+        segments.push(fault.segments_rev[count - 1 - i].clone())
+    }
+    hemawire.Error {
+        kind: fault.kind,
+        context: hemawire.Context { format: .Json, segments },
+        expected: fault.expected.clone(),
+        found: fault.found.clone(),
+    }
+}
+
 /// `check_tree` would also refuse repeated keys, which a read must keep.
 /// The reader has already bounded the depth of the recursion.
-priv fn check_members(value: std.json.Value, ctx: hemawire.Context, max: u64) fails { hemawire.Error } {
+fn check_members(value: std.json.Value, max: u64) fails { hemawire.Error } {
+    match try check_members_fast(value, max) {
+        .Ok(_) => {},
+        .Err(fault) => fail to_json_error(fault),
+    }
+}
+
+priv fn check_members_fast(value: std.json.Value, max: u64) fails { PathFault } {
     match value {
         .List(items) => {
             for i in 0..items.len() {
-                check_members(items[i], ctx.index(i), max)?
+                match try check_members_fast(items[i], max) {
+                    .Ok(_) => {},
+                    .Err(fault) => fail path_fault_with(fault, .Index(i)),
+                }
             }
         },
         .Object { keys, values } => {
             if keys.len() > max {
-                fail hemawire.Error { kind: .Limit, context: ctx.clone(), expected: "at most $max members", found: "more members" }
+                fail PathFault { kind: .Limit, segments_rev: [], expected: "at most $max members", found: "more members" }
             }
             for i in 0..keys.len() {
-                check_members(values[i], ctx.field(keys[i]), max)?
+                match try check_members_fast(values[i], max) {
+                    .Ok(_) => {},
+                    .Err(fault) => fail path_fault_with(fault, .Field(keys[i].clone())),
+                }
+            }
+        },
+        .Null => {},
+        .Bool(_) => {},
+        .Number(_) => {},
+        .Str(_) => {},
+    }
+}
+
+/// Check `max_members` and duplicate keys on a tree freshly built by `std.json.decode_value_bytes`,
+/// which has already guaranteed valid UTF-8, number tokens, paired object buffers, and depth.
+fn check_parsed_reject(value: std.json.Value, max: u64) fails { hemawire.Error } {
+    match try check_parsed_reject_fast(value, max) {
+        .Ok(_) => {},
+        .Err(fault) => fail to_json_error(fault),
+    }
+}
+
+priv fn check_parsed_reject_fast(value: std.json.Value, max: u64) fails { PathFault } {
+    match value {
+        .List(items) => {
+            for i in 0..items.len() {
+                match try check_parsed_reject_fast(items[i], max) {
+                    .Ok(_) => {},
+                    .Err(fault) => fail path_fault_with(fault, .Index(i)),
+                }
+            }
+        },
+        .Object { keys, values } => {
+            if keys.len() > max {
+                fail PathFault { kind: .Limit, segments_rev: [], expected: "at most $max members", found: "more members" }
+            }
+            if keys.len() <= 16 {
+                for i in 0..keys.len() {
+                    let key = keys[i]
+                    for j in 0..i {
+                        if keys[j] == key {
+                            fail PathFault { kind: .DuplicateKey, segments_rev: [.Field(key.clone())], expected: "one field", found: "duplicate" }
+                        }
+                    }
+                    match try check_parsed_reject_fast(values[i], max) {
+                        .Ok(_) => {},
+                        .Err(fault) => fail path_fault_with(fault, .Field(key.clone())),
+                    }
+                }
+            } else {
+                let seen = std.Set.new<str>()
+                for i in 0..keys.len() {
+                    let key = keys[i]
+                    if !seen.insert(key.clone()) {
+                        fail PathFault { kind: .DuplicateKey, segments_rev: [.Field(key.clone())], expected: "one field", found: "duplicate" }
+                    }
+                    match try check_parsed_reject_fast(values[i], max) {
+                        .Ok(_) => {},
+                        .Err(fault) => fail path_fault_with(fault, .Field(key.clone())),
+                    }
+                }
             }
         },
         .Null => {},

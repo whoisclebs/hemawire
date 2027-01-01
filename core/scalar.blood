@@ -29,17 +29,6 @@ impl Model for str {
     }
 }
 
-/// The token of a number node. Hand-built nodes may hold anything, so it is validated here.
-priv fn number_text(value: std.json.Value, expected: str, ctx: Context) -> str from {} fails { Error } {
-    let .Number(raw) = value else {
-        fail Error { kind: .Type, context: ctx.clone(), expected: expected.clone(), found: type_name(value) }
-    }
-    if !valid_number(raw) {
-        fail Error { kind: .Syntax, context: ctx.clone(), expected: "number", found: "invalid token" }
-    }
-    raw.text.clone()
-}
-
 /// `-0` reads as `0`. A fraction or an exponent is a `Type` error, even when the value is whole.
 impl Model for i64 {
     fn to_value(x: Self, _ctx: Context) -> std.json.Value fails { Error } {
@@ -47,11 +36,48 @@ impl Model for i64 {
     }
 
     fn from_value(value: std.json.Value, ctx: Context) -> i64 fails { Error } {
-        let text = number_text(value, "i64", ctx)?
-        if text.contains(".") || text.contains("e") || text.contains("E") {
+        let .Number(raw) = value else {
+            fail Error { kind: .Type, context: ctx.clone(), expected: "i64", found: type_name(value) }
+        }
+        let bytes: [u8] = raw.text
+        let len = bytes.len()
+        let start: u64 = 0
+        let neg = false
+        if len > 0 && bytes[0] == '-' {
+            neg = true
+            start = 1
+        }
+        if start + 1 == len && bytes[start] == '0' { return 0i64 }
+        if start < len && bytes[start] >= '1' && bytes[start] <= '9' {
+            let limit: u64 = if neg { 9223372036854775808u64 } else { 9223372036854775807u64 }
+            let mag: u64 = (bytes[start] - '0').to_u64()
+            let i: u64 = start + 1
+            let overflow = false
+            while i < len {
+                let c = bytes[i]
+                if c < '0' || c > '9' { break }
+                let d = (c - '0').to_u64()
+                if mag > (limit - d) / 10u64 {
+                    overflow = true
+                } else {
+                    mag = mag * 10u64 + d
+                }
+                i += 1
+            }
+            if i == len && !overflow {
+                if neg {
+                    if mag == 9223372036854775808u64 { return std.i64.MIN }
+                    return -(mag.to_i64())
+                }
+                return mag.to_i64()
+            }
+        }
+        if !valid_number_text(raw.text) {
+            fail Error { kind: .Syntax, context: ctx.clone(), expected: "number", found: "invalid token" }
+        }
+        if has_frac_or_exp(bytes) {
             fail Error { kind: .Type, context: ctx.clone(), expected: "i64", found: "number" }
         }
-        if value.as_i64() is .Some(n) { return n }
         fail Error { kind: .Range, context: ctx.clone(), expected: "i64", found: "integer" }
     }
 }
@@ -68,7 +94,12 @@ impl Model for f64 {
     }
 
     fn from_value(value: std.json.Value, ctx: Context) -> f64 fails { Error } {
-        let _ = number_text(value, "f64", ctx)?
+        let .Number(raw) = value else {
+            fail Error { kind: .Type, context: ctx.clone(), expected: "f64", found: type_name(value) }
+        }
+        if !valid_number_text(raw.text) {
+            fail Error { kind: .Syntax, context: ctx.clone(), expected: "number", found: "invalid token" }
+        }
         if value.as_f64() is .Some(n) {
             if std.f64.is_finite(n) { return n }
         }

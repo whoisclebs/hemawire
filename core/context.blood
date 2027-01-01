@@ -60,3 +60,43 @@ pub fn Context.at(ctx: Context, line: u64, column: u64) -> Context
     requires line > 0 && column > 0 {
     Context { position: .Some(Position { line, column }), ..ctx.clone() }
 }
+
+fn child_context(ctx: Context) -> Context {
+    Context {
+        format: ctx.format.clone(),
+        segments: [],
+        position: .None,
+        unknown: ctx.unknown,
+        duplicates: ctx.duplicates,
+        non_finite: ctx.non_finite,
+    }
+}
+
+fn wrap_segment_error(err: Error, parent: Context, seg: Segment) -> Error {
+    let segments = parent.segments.clone()
+    segments.push(seg.clone())
+    for part in err.context.segments {
+        segments.push(part.clone())
+    }
+    let context = Context {
+        format: err.context.format.clone(),
+        segments,
+        position: err.context.position,
+        unknown: err.context.unknown,
+        duplicates: err.context.duplicates,
+        non_finite: err.context.non_finite,
+    }
+    Error { kind: err.kind, context, expected: err.expected.clone(), found: err.found.clone() }
+}
+
+fn decode_field<T: Model>(node: std.json.Value, name: str, ctx: Context) -> T from {} fails { Error } {
+    let read: std.Result<T, Error> = if ctx.segments.is_empty() && ctx.position is .None {
+        try from_value<T>(node, ctx)
+    } else {
+        try from_value<T>(node, child_context(ctx))
+    }
+    match move read {
+        .Ok(v) => v,
+        .Err(err) => fail wrap_segment_error(err, ctx, .Field(name.clone())),
+    }
+}

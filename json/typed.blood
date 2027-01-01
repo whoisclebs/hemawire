@@ -12,22 +12,30 @@ namespace hemawire_json
 /// `input`. A value that is not there, such as a missing field, takes the position of its nearest ancestor. The
 /// input is walked a second time to find it, only after a failure.
 pub fn decode<T: hemawire.Model>(input: str, options: DecodeOptions = DecodeOptions {}) -> T from {} fails { hemawire.Error } {
-    let value = hemawire.resolve_duplicates(decode_value(input, options)?, options.duplicates)
-    let ctx = hemawire.Context { format: .Json, unknown: options.unknown, duplicates: options.duplicates }
-    let read: std.Result<T, hemawire.Error> = try model<T>(value, ctx, options.limits)
-    match read {
-        .Ok(result) => result,
-        .Err(error) => {
-            let bytes: [u8] = input
-            fail locate(error, bytes, options.duplicates)
-        },
+    let bytes: [u8] = input
+    let value = parse_raw_bytes(bytes, options.limits)?
+    if options.duplicates == .Reject {
+        match try check_parsed_reject(value, options.limits.max_members) {
+            .Ok(_) => {},
+            .Err(error) => {
+                if error.kind == .Limit { fail error }
+                // A later `max_members` violation beats `DuplicateKey` and reports without `locate()`.
+                check_members(value, options.limits.max_members)?
+                let context = hemawire.Context { unknown: options.unknown, duplicates: options.duplicates, ..error.context.clone() }
+                let enriched = hemawire.Error { context, ..error.clone() }
+                fail locate(enriched, bytes, options.duplicates)
+            },
+        }
+    } else {
+        check_members(value, options.limits.max_members)?
+        value = hemawire.resolve_duplicates(move value, options.duplicates)
     }
-}
-
-priv fn model<T: hemawire.Model>(value: std.json.Value, ctx: hemawire.Context, limits: hemawire.Limits) -> T from {} fails { hemawire.Error } {
-    // `decode_value` keeps repeated keys, and a model may look a key up without seeing the second one.
-    hemawire.check_tree(value, ctx, limits)?
-    hemawire.from_value<T>(value, ctx)?
+    let ctx = hemawire.Context { format: .Json, unknown: options.unknown, duplicates: options.duplicates }
+    let read: std.Result<T, hemawire.Error> = try hemawire.from_value<T>(value, ctx)
+    match move read {
+        .Ok(result) => result,
+        .Err(error) => fail locate(error, bytes, options.duplicates),
+    }
 }
 
 /// Write `value` as JSON, compact unless `options.indent` is set. The tree the model builds is checked

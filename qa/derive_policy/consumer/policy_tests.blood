@@ -120,3 +120,118 @@ test "a value that is not an object is refused, even with no field on the wire" 
         assert empty_refusal("[]", unknown)? == .Type
     }
 }
+
+priv struct FailOnWrite {}
+
+impl hemawire.Model for FailOnWrite {
+    fn to_value(_x: Self, ctx: hemawire.Context) -> std.json.Value fails { hemawire.Error } {
+        fail hemawire.Error { kind: .Range, context: ctx.clone(), expected: "writable", found: "sentinel" }
+    }
+
+    fn from_value(_value: std.json.Value, _ctx: hemawire.Context) -> FailOnWrite fails { hemawire.Error } {
+        FailOnWrite {}
+    }
+}
+
+@derive(hemawire.Model)
+priv struct WriteProbe {
+    @hemawire.Model(omit_none: true)
+    pub skipped: Option<FailOnWrite>
+    pub values: Vec<f64>
+}
+
+test "unknown beats duplicate and missing, and earlier field error beats later duplicate" {
+    assert refusal(r#"{"id":1,"id":2,"extra":0}"#, .Reject)? == (.Unknown, "$$.extra")
+    assert refusal(r#"{"extra":0}"#, .Reject)? == (.Unknown, "$$.extra")
+    assert refusal(r#"{"jobName":"a","jobName":"b"}"#, .Reject)? == (.Missing, "$$.id")
+    assert refusal(r#"{"id":"x","jobName":"a","jobName":"b"}"#, .Reject)? == (.Type, "$$.id")
+}
+
+test "malformed object checks unknown before syntax and syntax before duplicate or missing" {
+    let keys = std.buf.new<str>()
+    keys.push("id")
+    keys.push("id")
+    keys.push("extra")
+    let values = std.buf.new<std.json.Value>()
+    values.push(std.json.Value.from_u64(1))
+    let bad = std.json.Value.Object { keys, values }
+
+    let r_reject: std.Result<Job, hemawire.Error> = try hemawire.from_value<Job>(bad, hemawire.Context { unknown: .Reject })
+    let .Err(e_reject) = r_reject else { assert false; return }
+    assert e_reject.kind == .Unknown && e_reject.context.path() == "$$.extra"
+
+    let r_ignore: std.Result<Job, hemawire.Error> = try hemawire.from_value<Job>(bad, hemawire.Context { unknown: .Ignore })
+    let .Err(e_ignore) = r_ignore else { assert false; return }
+    assert e_ignore.kind == .Syntax && e_ignore.context.path() == "$$"
+}
+
+test "alias duplicate policies keep first or last and report winning key name on inner error" {
+    let first_ok = hemawire.from_value<Job>(
+        parse(r#"{"id":1,"title":"first","jobName":"second","title":"third"}"#)?,
+        hemawire.Context { duplicates: .KeepFirst },
+    )?
+    assert first_ok.name == "first"
+
+    let last_ok = hemawire.from_value<Job>(
+        parse(r#"{"id":1,"title":"first","jobName":"second","title":"third"}"#)?,
+        hemawire.Context { duplicates: .KeepLast },
+    )?
+    assert last_ok.name == "third"
+
+    let first_err: std.Result<Job, hemawire.Error> = try hemawire.from_value<Job>(
+        parse(r#"{"id":1,"title":1,"jobName":"second","title":3}"#)?,
+        hemawire.Context { duplicates: .KeepFirst },
+    )
+    let .Err(e_first) = first_err else { assert false; return }
+    assert e_first.kind == .Type && e_first.context.path() == "$$.title"
+
+    let last_err: std.Result<Job, hemawire.Error> = try hemawire.from_value<Job>(
+        parse(r#"{"id":1,"title":"ok","jobName":"second","title":3}"#)?,
+        hemawire.Context { duplicates: .KeepLast },
+    )
+    let .Err(e_last) = last_err else { assert false; return }
+    assert e_last.kind == .Type && e_last.context.path() == "$$.title"
+
+    let last_canon: std.Result<Job, hemawire.Error> = try hemawire.from_value<Job>(
+        parse(r#"{"id":1,"title":"ok","jobName":2}"#)?,
+        hemawire.Context { duplicates: .KeepLast },
+    )
+    let .Err(e_canon) = last_canon else { assert false; return }
+    assert e_canon.kind == .Type && e_canon.context.path() == "$$.jobName"
+}
+
+test "omit_none skips child to_value and error wrapping preserves parent prefix without position" {
+    let parent = hemawire.Context {
+        format: .Json,
+        segments: [.Field("outer")],
+        position: .Some(hemawire.Position { line: 4, column: 2 }),
+        non_finite: .Reject,
+    }
+    let ok = hemawire.to_value(WriteProbe { skipped: .None, values: [1.0] }, parent)?
+    assert ok.encode() == r#"{"values":[1.0]}"#
+
+    let fail_skip: std.Result<std.json.Value, hemawire.Error> = try hemawire.to_value(
+        WriteProbe { skipped: .Some(FailOnWrite {}), values: [] },
+        parent,
+    )
+    let .Err(e_skip) = fail_skip else { assert false; return }
+    assert e_skip.kind == .Range && e_skip.context.path() == "$$.outer.skipped"
+    assert e_skip.context.position is .None
+
+    let fail_nested_write: std.Result<std.json.Value, hemawire.Error> = try hemawire.to_value(
+        WriteProbe { skipped: .None, values: [1.0, 0.0 / 0.0] },
+        parent,
+    )
+    let .Err(e_write) = fail_nested_write else { assert false; return }
+    assert e_write.kind == .Range && e_write.context.path() == "$$.outer.values[1]"
+    assert e_write.context.position is .None
+
+    let fail_nested_read: std.Result<Job, hemawire.Error> = try hemawire.from_value<Job>(
+        parse(r#"{"id":1,"jobName":"a","steps":["ok",42]}"#)?,
+        parent,
+    )
+    let .Err(e_read) = fail_nested_read else { assert false; return }
+    assert e_read.kind == .Type && e_read.context.path() == "$$.outer.steps[1]"
+    assert e_read.context.position is .None
+}
+

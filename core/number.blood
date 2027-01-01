@@ -11,7 +11,17 @@ priv fn exponent_bound() -> i64 { 1_000_000_000 }
 /// result is never more than a few bytes longer than the token.
 /// `.None` when `text` is not a JSON number or an exponent is beyond one billion.
 pub fn canonical_number(text: str) -> Option<str> {
-    if !valid_number(std.json.Number { text: text.clone() }) { return .None }
+    let bytes: [u8] = text
+    let len = bytes.len()
+    if len == 1 && bytes[0] == '0' { return .Some("0") }
+    let start: u64 = 0
+    if len > 0 && bytes[0] == '-' { start = 1 }
+    if start < len && bytes[start] >= '1' && bytes[start] <= '9' && len - start <= 20 {
+        let i: u64 = start + 1
+        while i < len && bytes[i] >= '0' && bytes[i] <= '9' { i += 1 }
+        if i == len { return .Some(text.clone()) }
+    }
+    if !valid_number_text(text) { return .None }
     let negative = text.starts_with("-")
     let body = text[(if negative { 1 } else { 0 })..].clone()
     let mark = body.find("e") ?? body.find("E") ?? body.len()

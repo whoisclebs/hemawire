@@ -83,3 +83,98 @@ test "a hand-built tree follows the policy of the context in maps and aliases" {
     let refused = try required_aliased<u64>(both.clone(), "id", "old", Context {})
     assert refused is .Err(error) && error.kind == .DuplicateKey
 }
+
+priv fn std_accepts_number(text: str) -> bool {
+    let token: Option<std.json.Number> = try std.json.decode<std.json.Number>(text)
+    token == .Some(std.json.Number { text: text.clone() })
+}
+
+test "byte number validator matches std.json on edge cases" {
+    let cases: [str; 32] = [
+        "0", "-0", "1", "-1", "9007199254740993", "18446744073709551615", "18446744073709551616",
+        "-9223372036854775808", "0.0", "-0.0", "1.25", "1e0", "1E0", "1e+00", "1e-05", "1.5e+10",
+        "", "-", "01", "-01", "+1", "1.", ".5", "1e", "1e+", "1e-", "1.e2", " 1", "1 ", "1\n", "NaN", "1x",
+    ]
+    for text in cases {
+        assert valid_number_text(text) == std_accepts_number(text)
+    }
+}
+
+test "byte number validator matches std.json on generated tokens" (seed: u64, mut t: std.Tape) {
+    let alphabet: [str; 12] = ["-", "+", "0", "1", "9", ".", "e", "E", " ", "x", ",", "a"]
+    let count = t.draw<u64>() % 12
+    let text = ""
+    for _ in 0..count {
+        text.push(alphabet[t.draw<u64>() % alphabet.len()])
+    }
+    assert valid_number_text(text) == std_accepts_number(text)
+}
+
+test "fused integer parsers preserve syntax, type and range precedence" {
+    assert from_value<u64>(.Number(std.json.Number { text: "0" }), .{})? == 0
+    assert from_value<u64>(.Number(std.json.Number { text: "18446744073709551615" }), .{})? == std.u64.MAX
+    assert from_value<i64>(.Number(std.json.Number { text: "-0" }), .{})? == 0
+    assert from_value<i64>(.Number(std.json.Number { text: "9223372036854775807" }), .{})? == std.i64.MAX
+    assert from_value<i64>(.Number(std.json.Number { text: "-9223372036854775808" }), .{})? == std.i64.MIN
+
+    assert (try from_value<u64>(.Number(std.json.Number { text: "18446744073709551616.0" }), .{})) is .Err(Error { kind: .Type, .. })
+    assert (try from_value<u64>(.Number(std.json.Number { text: "18446744073709551616x" }), .{})) is .Err(Error { kind: .Syntax, .. })
+    assert (try from_value<u64>(.Number(std.json.Number { text: "18446744073709551616" }), .{})) is .Err(Error { kind: .Range, .. })
+    assert (try from_value<u64>(.Number(std.json.Number { text: "-0" }), .{})) is .Err(Error { kind: .Range, .. })
+    assert (try from_value<u64>(.Number(std.json.Number { text: "01" }), .{})) is .Err(Error { kind: .Syntax, .. })
+    assert (try from_value<i64>(.Number(std.json.Number { text: "9223372036854775808.0" }), .{})) is .Err(Error { kind: .Type, .. })
+    assert (try from_value<i64>(.Number(std.json.Number { text: "-9223372036854775809x" }), .{})) is .Err(Error { kind: .Syntax, .. })
+    assert (try from_value<i64>(.Number(std.json.Number { text: "-9223372036854775809" }), .{})) is .Err(Error { kind: .Range, .. })
+    assert (try from_value<i64>(.Number(std.json.Number { text: "-01" }), .{})) is .Err(Error { kind: .Syntax, .. })
+    assert (try from_value<i64>(.Number(std.json.Number { text: "1e0" }), .{})) is .Err(Error { kind: .Type, .. })
+}
+
+priv fn wide_object(count: u64, dup_at: Option<(u64, str)>, bad_first: bool) -> std.json.Value {
+    let keys = Vec.new<str>()
+    let values = Vec.new<std.json.Value>()
+    for i in 0..count {
+        let key = "k$i"
+        if dup_at is .Some((at, target)) && i == at {
+            key = target.clone()
+        }
+        keys.push(key)
+        if bad_first && i == 0 {
+            values.push(.Number(std.json.Number { text: "01" }))
+        } else {
+            values.push(.Null)
+        }
+    }
+    object(keys, values)
+}
+
+test "check_tree finds duplicates in both small and wide objects" {
+    let .Some(small_dup) = failure(wide_object(4, .Some((3, "k1")), false), .{}) else { assert false; return }
+    assert small_dup.kind == .DuplicateKey && small_dup.context.path() == "$$.k1"
+    let .Some(boundary_dup) = failure(wide_object(16, .Some((15, "k0")), false), .{}) else { assert false; return }
+    assert boundary_dup.kind == .DuplicateKey && boundary_dup.context.path() == "$$.k0"
+    let .Some(wide_dup) = failure(wide_object(20, .Some((18, "k2")), false), .{}) else { assert false; return }
+    assert wide_dup.kind == .DuplicateKey && wide_dup.context.path() == "$$.k2"
+    assert failure(wide_object(20, .None, false), .{}) == .None
+}
+
+test "check_tree reports child error before later duplicate in small and wide objects" {
+    let .Some(small_err) = failure(wide_object(4, .Some((2, "k1")), true), .{}) else { assert false; return }
+    assert small_err.kind == .Syntax && small_err.context.path() == "$$.k0"
+    let .Some(wide_err) = failure(wide_object(20, .Some((2, "k1")), true), .{}) else { assert false; return }
+    assert wide_err.kind == .Syntax && wide_err.context.path() == "$$.k0"
+}
+
+test "check_tree preserves prefix and keeps position only on root errors" {
+    let ctx = Context { format: .Toon, unknown: .Ignore, duplicates: .KeepLast, non_finite: .Null }.field("root").at(4, 9)
+    let .Err(root_err) = try check_tree(.Number(std.json.Number { text: "01" }), ctx, .{}) else { assert false; return }
+    assert root_err.context.path() == "$$.root"
+    assert root_err.context.position == .Some(Position { line: 4, column: 9 })
+    assert root_err.context.format == .Toon && root_err.context.unknown == .Ignore
+    assert root_err.context.duplicates == .KeepLast && root_err.context.non_finite == .Null
+
+    let child = object(["a"], [.Number(std.json.Number { text: "01" })])
+    let .Err(child_err) = try check_tree(child, ctx, .{}) else { assert false; return }
+    assert child_err.context.path() == "$$.root.a"
+    assert child_err.context.position == .None
+    assert child_err.context.format == .Toon && child_err.context.unknown == .Ignore
+}

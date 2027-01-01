@@ -23,16 +23,29 @@ pub fn derive(s: std.meta.Schema) -> std.meta.DerivePlan {
             }
         }
         let b = std.meta.builder(s)
-        let required_def = std.meta.declared_use(s, "hemawire.required")?
-        let optional_def = std.meta.declared_use(s, "hemawire.optional")?
-        let required_aliased_def = std.meta.declared_use(s, "hemawire.required_aliased")?
-        let optional_aliased_def = std.meta.declared_use(s, "hemawire.optional_aliased")?
-        let present_def = std.meta.declared_use(s, "hemawire.present")?
         let unknown_def = std.meta.declared_use(s, "hemawire.deny_unknown")?
-        let object_def = std.meta.declared_use(s, "hemawire.object")?
-        let omitting_def = std.meta.declared_use(s, "hemawire.object_omitting")?
+        let from_def = std.meta.declared_use(s, "hemawire.from_value")?
         let field_def = std.meta.declared_use(s, "hemawire.Context.field")?
+        let ctx_def = std.meta.declared_use(s, "hemawire.Context")?
+        let err_def = std.meta.declared_use(s, "hemawire.Error")?
+        let kind_def = std.meta.declared_use(s, "hemawire.ErrorKind")?
+        let unk_def = std.meta.declared_use(s, "hemawire.UnknownFields")?
+        let dup_def = std.meta.declared_use(s, "hemawire.DuplicateKeys")?
+        let seg_def = std.meta.declared_use(s, "hemawire.Segment")?
         let option = std.meta.declared_use(s, "std.Option")?
+        let value_def = std.meta.declared_use(s, "std.json.Value")?
+        let buf_new = std.meta.declared_use(s, "std.buf.new")?
+        let buf_push = std.meta.declared_use(s, "std.buf.push")?
+        let buf_len = std.meta.declared_use(s, "std.buf.len")?
+        let vec_push = std.meta.declared_use(s, "std.Vec.push")?
+
+        let str_ty = std.meta.push_ty(mut b, .Str)
+        let u64_ty = std.meta.push_ty(mut b, .Scalar { kind: .U64 })
+        let value_ty = std.meta.push_ty(mut b, .Named { def: value_def, args: [] })
+        let ctx_ty = std.meta.push_ty(mut b, .Named { def: ctx_def, args: [] })
+        let seg_ty = std.meta.push_ty(mut b, .Named { def: seg_def, args: [] })
+        let buf_str_ty = std.meta.push_ty(mut b, .Buf { elem: str_ty })
+        let buf_val_ty = std.meta.push_ty(mut b, .Buf { elem: value_ty })
 
         // to_value(x = param 0, ctx = param 1)
         let x = std.meta.param(mut b, 0)
@@ -42,102 +55,311 @@ pub fn derive(s: std.meta.Schema) -> std.meta.DerivePlan {
         let in_ctx = std.meta.param(mut b, 1)
 
         let trait_def = s.trait_def
-        let keys: Vec<std.meta.Expr> = []
-        let values: Vec<std.meta.Expr> = []
-        let omitted: Vec<std.meta.Expr> = []
-        let omits = false
-        let accepted: Vec<std.meta.Expr> = []
-        // One read per field on the wire, in declaration order, so the first error is the first field.
-        let slots: Vec<str> = []
-        let reads: Vec<std.meta.Expr> = []
-        let inits: Vec<std.meta.FieldInit> = []
-        let defaulted: Vec<(str, str)> = []
-        for i in 0..fields.len() {
-            let f = fields[i].clone()
-            // A skipped field is left out of the literal, so its declared default applies.
-            if f.skip { continue }
-            let member = f.name.clone()
-            let wire = std.meta.str_lit(mut b, f.wire_name.clone())
-            keys.push(quote { $wire })
-            accepted.push(quote { $wire })
-            values.push(quote { $trait_def.to_value($x.$member, $field_def($out_ctx, $wire))? })
-            if f.omit_none {
-                omits = true
-                omitted.push(quote { $x.$member is $option.None })
-            } else {
-                omitted.push(quote { false })
-            }
-
-            let aliased = f.alias != ""
-            let alias = std.meta.str_lit(mut b, f.alias.clone())
-            if aliased { accepted.push(quote { $alias }) }
-
-            let slot = "hw_field_$i"
-            // The reads are bound before the struct is built, so each call names its type.
-            let ty = f.ty
-            let inner = std.meta.instance_item(s, f.ty, "std.Option")
-            let read = if f.defaulted {
-                if aliased {
-                    quote { $present_def<$ty>($value, [$wire, $alias], $in_ctx)? }
-                } else {
-                    quote { $present_def<$ty>($value, [$wire], $in_ctx)? }
-                }
-            } else if inner is .Some(item) {
-                if aliased {
-                    quote { $optional_aliased_def<$item>($value, $wire, $alias, $in_ctx)? }
-                } else {
-                    quote { $optional_def<$item>($value, $wire, $in_ctx)? }
-                }
-            } else if aliased {
-                quote { $required_aliased_def<$ty>($value, $wire, $alias, $in_ctx)? }
-            } else {
-                quote { $required_def<$ty>($value, $wire, $in_ctx)? }
-            }
-            slots.push(slot.clone())
-            reads.push(read)
-            if f.defaulted {
-                defaulted.push((f.name.clone(), slot))
-            } else {
-                inits.push(std.meta.FieldInit { name: f.name.clone(), value: std.meta.local(mut b, slot) })
-            }
+        let active: Vec<FieldDescriptor> = []
+        for f in fields {
+            if !f.skip { active.push(f.clone()) }
         }
 
-        let write = if omits {
-            quote { $omitting_def([..$keys], [..$values], [..$omitted]) }
+        // --- to_value ---
+        let write = if active.is_empty() {
+            enum_fields(mut b, value_def, [], "Object", [
+                std.meta.FieldInit { name: "keys", value: call_fn(mut b, buf_new, [str_ty], []) },
+                std.meta.FieldInit { name: "values", value: call_fn(mut b, buf_new, [value_ty], []) },
+            ])
         } else {
-            quote { $object_def([..$keys], [..$values]) }
+            let hw_keys = std.meta.local(mut b, "hw_keys")
+            let hw_vals = std.meta.local(mut b, "hw_vals")
+            let hw_child = std.meta.local(mut b, "hw_child")
+            let hw_err_field = std.meta.local(mut b, "hw_err_field")
+            let hw_v = std.meta.local(mut b, "hw_v")
+            let write_steps: Vec<std.meta.Step> = []
+            for i in 0..active.len() {
+                let f = active[i].clone()
+                let wire = std.meta.str_lit(mut b, f.wire_name)
+                let member_val = field_expr(mut b, x, f.name)
+                let enc_call = propagate(mut b, call_trait(mut b, trait_def, "to_value", [
+                    std.meta.read_arg(member_val),
+                    std.meta.read_arg(hw_child),
+                ]))
+                let body_step = std.meta.seq(mut b, [
+                    .Do { expr: assign_expr(mut b, hw_err_field, wire) },
+                    .Let { name: "hw_v", ty: value_ty, value: enc_call },
+                    .Do { expr: call_fn(mut b, buf_push, [str_ty], [std.meta.inout_arg(hw_keys), move_arg(wire)]) },
+                    .Do { expr: call_fn(mut b, buf_push, [value_ty], [std.meta.inout_arg(hw_vals), move_arg(hw_v)]) },
+                ], std.meta.unit(mut b))
+                let guarded = if f.omit_none {
+                    let is_none = is_variant(mut b, field_expr(mut b, x, f.name), option, "None")
+                    if_expr(mut b, not_expr(mut b, is_none), body_step, std.meta.unit(mut b))
+                } else {
+                    body_step
+                }
+                write_steps.push(.Do { expr: guarded })
+            }
+            let obj = enum_fields(mut b, value_def, [], "Object", [
+                std.meta.FieldInit { name: "keys", value: move_expr(mut b, hw_keys) },
+                std.meta.FieldInit { name: "values", value: move_expr(mut b, hw_vals) },
+            ])
+            let try_body = std.meta.seq(mut b, write_steps, obj)
+            let catch_body = wrap_err_expr(mut b, out_ctx, std.meta.copy_expr(mut b, hw_err_field),
+                ctx_def, err_def, seg_def, vec_push, seg_ty)
+            let child_expr = make_child_ctx(mut b, out_ctx, ctx_def, option)
+            std.meta.seq(mut b, [
+                .Let { name: "hw_keys", ty: buf_str_ty, value: call_fn(mut b, buf_new, [str_ty], []) },
+                .Let { name: "hw_vals", ty: buf_val_ty, value: call_fn(mut b, buf_new, [value_ty], []) },
+                .Let { name: "hw_child", ty: ctx_ty, value: child_expr },
+                .Let { name: "hw_err_field", ty: str_ty, value: std.meta.str_lit(mut b, "") },
+            ], try_catch(mut b, try_body, err_def, catch_body))
         }
 
-        // Build with the required fields, then overwrite the defaults that the input provides.
+        // --- from_value ---
         let target = s.target
-        let built = quote { $target { ..$inits } }
-        let body = if defaulted.is_empty() {
-            built
+        let checked = if active.is_empty() {
+            let empty_names = std.meta.push_expr(mut b, .List { items: [], clause: .None })
+            let deny = propagate(mut b, call_fn(mut b, unknown_def, [], [
+                std.meta.read_arg(value),
+                std.meta.read_arg(empty_names),
+                std.meta.read_arg(in_ctx),
+            ]))
+            let built = std.meta.push_expr(mut b, .StructInit { ty: target, type_args: [], fields: [] })
+            std.meta.seq(mut b, [.Do { expr: deny }], built)
         } else {
-            let out = std.meta.local(mut b, "hw_out")
-            let steps: Vec<std.meta.Step> = []
-            for pair in defaulted {
-                let (member, slot) = pair
-                let found = std.meta.local(mut b, slot)
-                let assign = quote {
-                    match $found {
-                        $option.Some { value: hw_value } => { $out.$member = hw_value },
-                        _ => {},
-                    }
+            let not_found_val: u64 = 18_446_744_073_709_551_615u64
+            let duplicate_val: u64 = 18_446_744_073_709_551_614u64
+            let not_found = std.meta.push_expr(mut b, .LitU64 { value: not_found_val })
+            let duplicate = std.meta.push_expr(mut b, .LitU64 { value: duplicate_val })
+            let zero = std.meta.push_expr(mut b, .LitU64 { value: 0u64 })
+            let in_keys = std.meta.local(mut b, "hw_keys")
+            let in_vals = std.meta.local(mut b, "hw_vals")
+            let hw_n = std.meta.local(mut b, "hw_n")
+            let hw_i = std.meta.local(mut b, "hw_i")
+            let hw_k = std.meta.local(mut b, "hw_k")
+            let hw_child = std.meta.local(mut b, "hw_child")
+            let hw_err_slot = std.meta.local(mut b, "hw_err_slot")
+
+            let unk_reject = enum_unit(mut b, unk_def, "Reject")
+            let dup_reject = enum_unit(mut b, dup_def, "Reject")
+            let dup_last = enum_unit(mut b, dup_def, "KeepLast")
+            let kind_unknown = enum_unit(mut b, kind_def, "Unknown")
+            let kind_dup = enum_unit(mut b, kind_def, "DuplicateKey")
+            let kind_missing = enum_unit(mut b, kind_def, "Missing")
+            let kind_syntax = enum_unit(mut b, kind_def, "Syntax")
+            let kind_type = enum_unit(mut b, kind_def, "Type")
+
+            // Build single-pass key dispatch chain from the end backwards.
+            let unk_ctx = call_fn(mut b, field_def, [], [std.meta.read_arg(in_ctx), std.meta.read_arg(hw_k)])
+            let unk_fail = fail_err(mut b, err_def, kind_unknown, unk_ctx,
+                std.meta.str_lit(mut b, "a declared field"),
+                std.meta.str_lit(mut b, "unknown field"))
+            let dispatch = if_expr(mut b,
+                eq_expr(mut b, field_expr(mut b, in_ctx, "unknown"), unk_reject),
+                unk_fail,
+                std.meta.unit(mut b))
+            for n in 0..active.len() {
+                let i = active.len() - 1 - n
+                let f = active[i].clone()
+                let slot_expr = std.meta.local(mut b, "hw_s_$i")
+                let wire = std.meta.str_lit(mut b, f.wire_name)
+                let cond = if f.alias != "" {
+                    let alias = std.meta.str_lit(mut b, f.alias)
+                    or_expr(mut b, eq_expr(mut b, hw_k, wire), eq_expr(mut b, hw_k, alias))
+                } else {
+                    eq_expr(mut b, hw_k, wire)
                 }
-                steps.push(std.meta.Step.Do { expr: assign })
+                let set_slot = assign_expr(mut b, slot_expr, hw_i)
+                let on_dup = if_expr(mut b,
+                    eq_expr(mut b, field_expr(mut b, in_ctx, "duplicates"), dup_reject),
+                    assign_expr(mut b, slot_expr, duplicate),
+                    if_expr(mut b,
+                        eq_expr(mut b, field_expr(mut b, in_ctx, "duplicates"), dup_last),
+                        assign_expr(mut b, slot_expr, hw_i),
+                        std.meta.unit(mut b)))
+                let hit = if_expr(mut b, eq_expr(mut b, slot_expr, not_found), set_slot, on_dup)
+                dispatch = if_expr(mut b, cond, hit, dispatch)
             }
-            let tail = std.meta.seq(mut b, steps, out)
-            bind(mut b, "hw_out", built, tail)
-        }
-        let read = body
-        for n in 0..slots.len() {
-            let i = slots.len() - 1 - n
-            read = bind(mut b, slots[i].clone(), reads[i], read)
-        }
-        let checked = quote {
-            $unknown_def($value, [..$accepted], $in_ctx)?
-            $read
+
+            let loop_body = bind(mut b, "hw_k", index_expr(mut b, in_keys, hw_i), dispatch)
+            let scan_loop = std.meta.push_expr(mut b, .For {
+                each: std.meta.ForExpr {
+                    ty: u64_ty,
+                    source: .Range { start: zero, end: hw_n },
+                    else_body: .None,
+                    binder: std.meta.bind_pat(mut b, "hw_i"),
+                    body: loop_body,
+                },
+            })
+            let check_pairs = if_expr(mut b,
+                ne_expr(mut b, hw_n, call_fn(mut b, buf_len, [value_ty], [std.meta.read_arg(in_vals)])),
+                fail_err(mut b, err_def, kind_syntax, std.meta.copy_expr(mut b, in_ctx),
+                    std.meta.str_lit(mut b, "paired keys and values"),
+                    std.meta.str_lit(mut b, "malformed object")),
+                std.meta.unit(mut b))
+
+            // Decode fields in declaration order inside a single try/catch.
+            let decode_steps: Vec<std.meta.Step> = []
+            let inits: Vec<std.meta.FieldInit> = []
+            let defaulted: Vec<(str, str)> = []
+            for i in 0..active.len() {
+                let f = active[i].clone()
+                let slot_expr = std.meta.local(mut b, "hw_s_$i")
+                let wire = std.meta.str_lit(mut b, f.wire_name)
+                let ty = f.ty
+                let inner = std.meta.instance_item(s, f.ty, "std.Option")
+                let dup_ctx = call_fn(mut b, field_def, [], [std.meta.read_arg(in_ctx), std.meta.read_arg(wire)])
+                let dup_branch = std.meta.seq(mut b, [
+                    .Do { expr: assign_expr(mut b, hw_err_slot, not_found) },
+                ], fail_err(mut b, err_def, kind_dup, dup_ctx,
+                    std.meta.str_lit(mut b, "one field"),
+                    std.meta.str_lit(mut b, "duplicate")))
+                let fslot = "hw_f_$i"
+                let fty = if f.defaulted {
+                    std.meta.push_ty(mut b, .Named { def: option, args: [ty] })
+                } else {
+                    ty
+                }
+                let val_at = index_expr(mut b, in_vals, slot_expr)
+                let read = if f.defaulted {
+                    let dec = propagate(mut b, call_fn(mut b, from_def, [ty], [
+                        std.meta.read_arg(val_at),
+                        std.meta.read_arg(hw_child),
+                    ]))
+                    let hw_v = std.meta.local(mut b, "hw_v")
+                    let some_val = enum_fields(mut b, option, [ty], "Some", [
+                        std.meta.FieldInit { name: "value", value: hw_v },
+                    ])
+                    let present = std.meta.seq(mut b, [
+                        .Do { expr: assign_expr(mut b, hw_err_slot, slot_expr) },
+                        .Let { name: "hw_v", ty, value: dec },
+                    ], some_val)
+                    if_expr(mut b, eq_expr(mut b, slot_expr, duplicate), dup_branch,
+                        if_expr(mut b, eq_expr(mut b, slot_expr, not_found),
+                            enum_unit_typed(mut b, option, ty, "None"), present))
+                } else if inner is .Some(item) {
+                    let dec = propagate(mut b, call_fn(mut b, from_def, [item], [
+                        std.meta.read_arg(val_at),
+                        std.meta.read_arg(hw_child),
+                    ]))
+                    let hw_v = std.meta.local(mut b, "hw_v")
+                    let some_val = enum_fields(mut b, option, [item], "Some", [
+                        std.meta.FieldInit { name: "value", value: hw_v },
+                    ])
+                    let non_null = std.meta.seq(mut b, [
+                        .Do { expr: assign_expr(mut b, hw_err_slot, slot_expr) },
+                        .Let { name: "hw_v", ty: item, value: dec },
+                    ], some_val)
+                    let present = if_expr(mut b, is_variant(mut b, val_at, value_def, "Null"),
+                        enum_unit_typed(mut b, option, item, "None"), non_null)
+                    if_expr(mut b, eq_expr(mut b, slot_expr, duplicate), dup_branch,
+                        if_expr(mut b, eq_expr(mut b, slot_expr, not_found),
+                            enum_unit_typed(mut b, option, item, "None"), present))
+                } else {
+                    let miss_ctx = call_fn(mut b, field_def, [], [std.meta.read_arg(in_ctx), std.meta.read_arg(wire)])
+                    let miss_branch = std.meta.seq(mut b, [
+                        .Do { expr: assign_expr(mut b, hw_err_slot, not_found) },
+                    ], fail_err(mut b, err_def, kind_missing, miss_ctx,
+                        std.meta.str_lit(mut b, "required field"),
+                        std.meta.str_lit(mut b, "absent")))
+                    let dec = propagate(mut b, call_fn(mut b, from_def, [ty], [
+                        std.meta.read_arg(val_at),
+                        std.meta.read_arg(hw_child),
+                    ]))
+                    let present = std.meta.seq(mut b, [
+                        .Do { expr: assign_expr(mut b, hw_err_slot, slot_expr) },
+                    ], dec)
+                    if_expr(mut b, eq_expr(mut b, slot_expr, duplicate), dup_branch,
+                        if_expr(mut b, eq_expr(mut b, slot_expr, not_found), miss_branch, present))
+                }
+                decode_steps.push(.Let { name: fslot.clone(), ty: fty, value: read })
+                if f.defaulted {
+                    defaulted.push((f.name.clone(), fslot))
+                } else {
+                    inits.push(std.meta.FieldInit { name: f.name.clone(), value: std.meta.local(mut b, fslot) })
+                }
+            }
+            let built = std.meta.push_expr(mut b, .StructInit { ty: target, type_args: [], fields: inits })
+            let try_tail = if defaulted.is_empty() {
+                built
+            } else {
+                let self_ty = std.meta.push_ty(mut b, .SelfType)
+                let out = std.meta.local(mut b, "hw_out")
+                let hw_value = std.meta.local(mut b, "hw_value")
+                let assign_steps: Vec<std.meta.Step> = [.Let { name: "hw_out", ty: self_ty, value: built }]
+                for pair in defaulted {
+                    let (member, fslot) = pair
+                    let found = std.meta.local(mut b, fslot)
+                    let some_pat = std.meta.push_pat(mut b, .Variant {
+                        ty: option,
+                        variant: "Some",
+                        fields: [std.meta.PatField { name: "value", pat: std.meta.bind_pat(mut b, "hw_value") }],
+                    })
+                    let wild = std.meta.push_pat(mut b, .Wildcard)
+                    let overwrite = std.meta.push_expr(mut b, .Match {
+                        scrutinee: move_expr(mut b, found),
+                        arms: [
+                            std.meta.arm(mut b, some_pat, assign_expr(mut b, field_expr(mut b, out, member), hw_value)),
+                            std.meta.arm(mut b, wild, std.meta.unit(mut b)),
+                        ],
+                    })
+                    assign_steps.push(.Do { expr: overwrite })
+                }
+                std.meta.seq(mut b, assign_steps, out)
+            }
+            let try_body = std.meta.seq(mut b, decode_steps, try_tail)
+
+            let hw_ek = std.meta.local(mut b, "hw_ek")
+            let hw_ec = std.meta.local(mut b, "hw_ec")
+            let hw_ee = std.meta.local(mut b, "hw_ee")
+            let hw_ef = std.meta.local(mut b, "hw_ef")
+            let refail = fail_err(mut b, err_def, hw_ek,
+                std.meta.copy_expr(mut b, hw_ec),
+                std.meta.copy_expr(mut b, hw_ee),
+                std.meta.copy_expr(mut b, hw_ef))
+            let wrapped_err = wrap_err_expr(mut b, in_ctx,
+                std.meta.copy_expr(mut b, index_expr(mut b, in_keys, hw_err_slot)),
+                ctx_def, err_def, seg_def, vec_push, seg_ty)
+            let catch_body = if_expr(mut b, eq_expr(mut b, hw_err_slot, not_found), refail, wrapped_err)
+
+            let setup_steps: Vec<std.meta.Step> = []
+            for i in 0..active.len() {
+                setup_steps.push(.Let { name: "hw_s_$i", ty: u64_ty, value: not_found })
+            }
+            setup_steps.push(.Let {
+                name: "hw_n",
+                ty: u64_ty,
+                value: call_fn(mut b, buf_len, [str_ty], [std.meta.read_arg(in_keys)]),
+            })
+            setup_steps.push(.Do { expr: scan_loop })
+            setup_steps.push(.Do { expr: check_pairs })
+            setup_steps.push(.Let { name: "hw_child", ty: ctx_ty, value: make_child_ctx(mut b, in_ctx, ctx_def, option) })
+            setup_steps.push(.Let { name: "hw_err_slot", ty: u64_ty, value: not_found })
+            let obj_body = std.meta.seq(mut b, setup_steps, try_catch(mut b, try_body, err_def, catch_body))
+
+            let obj_pat = std.meta.push_pat(mut b, .Variant {
+                ty: value_def,
+                variant: "Object",
+                fields: [
+                    std.meta.PatField { name: "keys", pat: std.meta.bind_pat(mut b, "hw_keys") },
+                    std.meta.PatField { name: "values", pat: std.meta.bind_pat(mut b, "hw_vals") },
+                ],
+            })
+            let empty_names = std.meta.push_expr(mut b, .List { items: [], clause: .None })
+            let deny = propagate(mut b, call_fn(mut b, unknown_def, [], [
+                std.meta.read_arg(value),
+                std.meta.read_arg(empty_names),
+                std.meta.read_arg(in_ctx),
+            ]))
+            let fallback = fail_err(mut b, err_def, kind_type,
+                std.meta.copy_expr(mut b, in_ctx),
+                std.meta.str_lit(mut b, "object"),
+                std.meta.str_lit(mut b, "other"))
+            let non_obj = std.meta.seq(mut b, [.Do { expr: deny }], fallback)
+            let wild = std.meta.push_pat(mut b, .Wildcard)
+            std.meta.push_expr(mut b, .Match {
+                scrutinee: value,
+                arms: [
+                    std.meta.arm(mut b, obj_pat, obj_body),
+                    std.meta.arm(mut b, wild, non_obj),
+                ],
+            })
         }
         std.meta.emit(b, [
             std.meta.ImplFn { name: "to_value", overflow: .Default, body: write },
@@ -148,12 +370,181 @@ pub fn derive(s: std.meta.Schema) -> std.meta.DerivePlan {
     }
 }
 
+priv fn move_arg(value: std.meta.Expr) -> std.meta.CallArg {
+    std.meta.CallArg { convention: .Move, value }
+}
+
+priv fn enum_unit(mut b: std.meta.Builder, ty: std.meta.Def, variant: str) -> std.meta.Expr {
+    std.meta.push_expr(mut b, .EnumInit { ty, type_args: [], variant: variant.clone(), fields: [] })
+}
+
+priv fn enum_unit_typed(mut b: std.meta.Builder, ty: std.meta.Def, arg: std.meta.Ty, variant: str) -> std.meta.Expr {
+    std.meta.push_expr(mut b, .EnumInit { ty, type_args: [arg], variant: variant.clone(), fields: [] })
+}
+
+priv fn enum_fields(mut b: std.meta.Builder, ty: std.meta.Def, type_args: Vec<std.meta.Ty>,
+    variant: str, fields: Vec<std.meta.FieldInit>) -> std.meta.Expr {
+    std.meta.push_expr(mut b, .EnumInit { ty, type_args: type_args.clone(), variant: variant.clone(), fields: fields.clone() })
+}
+
+priv fn move_expr(mut b: std.meta.Builder, value: std.meta.Expr) -> std.meta.Expr {
+    std.meta.push_expr(mut b, .Move { value })
+}
+
+priv fn assign_expr(mut b: std.meta.Builder, place: std.meta.Expr, value: std.meta.Expr) -> std.meta.Expr {
+    std.meta.push_expr(mut b, .Assign { place, value })
+}
+
+priv fn field_expr(mut b: std.meta.Builder, base: std.meta.Expr, field: str) -> std.meta.Expr {
+    std.meta.push_expr(mut b, .Field { base, field: field.clone() })
+}
+
+priv fn index_expr(mut b: std.meta.Builder, base: std.meta.Expr, index: std.meta.Expr) -> std.meta.Expr {
+    std.meta.push_expr(mut b, .Index { base, index })
+}
+
+priv fn eq_expr(mut b: std.meta.Builder, lhs: std.meta.Expr, rhs: std.meta.Expr) -> std.meta.Expr {
+    std.meta.push_expr(mut b, .Binary { op: .Eq, lhs, rhs })
+}
+
+priv fn ne_expr(mut b: std.meta.Builder, lhs: std.meta.Expr, rhs: std.meta.Expr) -> std.meta.Expr {
+    std.meta.push_expr(mut b, .Binary { op: .Ne, lhs, rhs })
+}
+
+priv fn or_expr(mut b: std.meta.Builder, lhs: std.meta.Expr, rhs: std.meta.Expr) -> std.meta.Expr {
+    std.meta.push_expr(mut b, .Binary { op: .Or, lhs, rhs })
+}
+
+priv fn not_expr(mut b: std.meta.Builder, operand: std.meta.Expr) -> std.meta.Expr {
+    std.meta.push_expr(mut b, .Unary { op: .Not, operand })
+}
+
+priv fn if_expr(mut b: std.meta.Builder, cond: std.meta.Expr,
+    then_branch: std.meta.Expr, else_branch: std.meta.Expr) -> std.meta.Expr {
+    std.meta.push_expr(mut b, .If { cond, then_branch, else_branch })
+}
+
+priv fn propagate(mut b: std.meta.Builder, value: std.meta.Expr) -> std.meta.Expr {
+    std.meta.push_expr(mut b, .Propagate { value })
+}
+
+priv fn is_variant(mut b: std.meta.Builder, base: std.meta.Expr, ty: std.meta.Def, variant: str) -> std.meta.Expr {
+    let pat = std.meta.push_pat(mut b, .Variant { ty, variant: variant.clone(), fields: [] })
+    std.meta.push_expr(mut b, .Is { base, pattern: pat })
+}
+
+priv fn call_fn(mut b: std.meta.Builder, callee: std.meta.Def,
+    type_args: Vec<std.meta.Ty>, args: Vec<std.meta.CallArg>) -> std.meta.Expr {
+    std.meta.push_expr(mut b, .Call { callee, type_args: type_args.clone(), has_member: false, member: "", args: args.clone() })
+}
+
+priv fn call_trait(mut b: std.meta.Builder, trait_def: std.meta.Def,
+    member: str, args: Vec<std.meta.CallArg>) -> std.meta.Expr {
+    std.meta.push_expr(mut b, .Call { callee: trait_def, type_args: [], has_member: true, member: member.clone(), args: args.clone() })
+}
+
+priv fn fail_err(mut b: std.meta.Builder, err_def: std.meta.Def, kind: std.meta.Expr,
+    context: std.meta.Expr, expected: std.meta.Expr, found: std.meta.Expr) -> std.meta.Expr {
+    let err = std.meta.push_expr(mut b, .StructInit {
+        ty: err_def,
+        type_args: [],
+        fields: [
+            std.meta.FieldInit { name: "kind", value: kind },
+            std.meta.FieldInit { name: "context", value: context },
+            std.meta.FieldInit { name: "expected", value: expected },
+            std.meta.FieldInit { name: "found", value: found },
+        ],
+    })
+    std.meta.push_expr(mut b, .Fail { value: err })
+}
+
+priv fn make_child_ctx(mut b: std.meta.Builder, parent: std.meta.Expr,
+    ctx_def: std.meta.Def, option: std.meta.Def) -> std.meta.Expr {
+    let empty = std.meta.push_expr(mut b, .List { items: [], clause: .None })
+    std.meta.push_expr(mut b, .StructInit {
+        ty: ctx_def,
+        type_args: [],
+        fields: [
+            std.meta.FieldInit { name: "format", value: std.meta.copy_expr(mut b, field_expr(mut b, parent, "format")) },
+            std.meta.FieldInit { name: "segments", value: empty },
+            std.meta.FieldInit { name: "position", value: enum_unit(mut b, option, "None") },
+            std.meta.FieldInit { name: "unknown", value: field_expr(mut b, parent, "unknown") },
+            std.meta.FieldInit { name: "duplicates", value: field_expr(mut b, parent, "duplicates") },
+            std.meta.FieldInit { name: "non_finite", value: field_expr(mut b, parent, "non_finite") },
+        ],
+    })
+}
+
+priv fn try_catch(mut b: std.meta.Builder, body: std.meta.Expr, err_def: std.meta.Def, err_body: std.meta.Expr) -> std.meta.Expr {
+    let pat = std.meta.push_pat(mut b, .Struct {
+        ty: err_def,
+        fields: [
+            std.meta.PatField { name: "kind", pat: std.meta.bind_pat(mut b, "hw_ek") },
+            std.meta.PatField { name: "context", pat: std.meta.bind_pat(mut b, "hw_ec") },
+            std.meta.PatField { name: "expected", pat: std.meta.bind_pat(mut b, "hw_ee") },
+            std.meta.PatField { name: "found", pat: std.meta.bind_pat(mut b, "hw_ef") },
+        ],
+    })
+    std.meta.push_expr(mut b, .Try {
+        body,
+        arms: [std.meta.arm(mut b, pat, err_body)],
+        pass_on: false,
+    })
+}
+
+/// Prepend `parent.segments` and `seg_name` onto `hw_ec.segments` when a child call fails.
+priv fn wrap_err_expr(mut b: std.meta.Builder, parent: std.meta.Expr, seg_name: std.meta.Expr,
+    ctx_def: std.meta.Def, err_def: std.meta.Def, seg_def: std.meta.Def,
+    vec_push: std.meta.Def, seg_ty: std.meta.Ty) -> std.meta.Expr {
+    let hw_segs = std.meta.local(mut b, "hw_segs")
+    let hw_ec = std.meta.local(mut b, "hw_ec")
+    let hw_ek = std.meta.local(mut b, "hw_ek")
+    let hw_ee = std.meta.local(mut b, "hw_ee")
+    let hw_ef = std.meta.local(mut b, "hw_ef")
+    let hw_s = std.meta.local(mut b, "hw_s")
+    let push_here = call_fn(mut b, vec_push, [seg_ty], [
+        std.meta.inout_arg(hw_segs),
+        move_arg(enum_fields(mut b, seg_def, [], "Field", [
+            std.meta.FieldInit { name: "name", value: seg_name },
+        ])),
+    ])
+    let copy_tail = std.meta.push_expr(mut b, .For {
+        each: std.meta.ForExpr {
+            ty: seg_ty,
+            source: .Seq { access: .Read, seq: field_expr(mut b, hw_ec, "segments") },
+            else_body: .None,
+            binder: std.meta.bind_pat(mut b, "hw_s"),
+            body: call_fn(mut b, vec_push, [seg_ty], [
+                std.meta.inout_arg(hw_segs),
+                move_arg(std.meta.copy_expr(mut b, hw_s)),
+            ]),
+        },
+    })
+    let wrapped_ctx = std.meta.push_expr(mut b, .StructInit {
+        ty: ctx_def,
+        type_args: [],
+        fields: [
+            std.meta.FieldInit { name: "format", value: std.meta.copy_expr(mut b, field_expr(mut b, hw_ec, "format")) },
+            std.meta.FieldInit { name: "segments", value: move_expr(mut b, hw_segs) },
+            std.meta.FieldInit { name: "position", value: field_expr(mut b, hw_ec, "position") },
+            std.meta.FieldInit { name: "unknown", value: field_expr(mut b, hw_ec, "unknown") },
+            std.meta.FieldInit { name: "duplicates", value: field_expr(mut b, hw_ec, "duplicates") },
+            std.meta.FieldInit { name: "non_finite", value: field_expr(mut b, hw_ec, "non_finite") },
+        ],
+    })
+    let fill = std.meta.seq(mut b, [
+        .Do { expr: push_here },
+        .Do { expr: copy_tail },
+    ], fail_err(mut b, err_def, hw_ek, wrapped_ctx,
+        std.meta.copy_expr(mut b, hw_ee),
+        std.meta.copy_expr(mut b, hw_ef)))
+    bind(mut b, "hw_segs", std.meta.copy_expr(mut b, field_expr(mut b, parent, "segments")), fill)
+}
+
 /// `match value { name => body }`: a binding that does not need the type written out.
 priv fn bind(mut b: std.meta.Builder, name: str, value: std.meta.Expr, body: std.meta.Expr) -> std.meta.Expr {
-    let pattern = std.meta.bind_pat(mut b, name)
-    let guard = std.meta.unit(mut b)
-    std.meta.push_expr(mut b, std.meta.ExprNode.Match {
+    std.meta.push_expr(mut b, .Match {
         scrutinee: value,
-        arms: [std.meta.MatchArm { pat: pattern, has_guard: false, guard, body }],
+        arms: [std.meta.arm(mut b, std.meta.bind_pat(mut b, name), body)],
     })
 }
