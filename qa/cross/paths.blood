@@ -1,0 +1,22 @@
+/// The only way from one format to the other is through `Vec<Order>`.
+namespace cross
+
+pub fn read_json(text: str) -> Vec<Order> from {} fails { hemawire.Error } {
+    let value = hemawire_json.decode_value(text)?
+    hemawire.from_value<Vec<Order>>(value, .{ format: .Json })?
+}
+
+pub fn read_toon(text: str) -> Vec<Order> from {} fails { hemawire.Error } {
+    let value = hemawire_toon.decode_value(text)?
+    hemawire.from_value<Vec<Order>>(value, .{ format: .Toon })?
+}
+
+pub fn write_json(orders: Vec<Order>) -> str from {} fails { hemawire.Error } {
+    let value = hemawire.to_value(orders, .{ format: .Json })?
+    hemawire_json.encode_value(value)?
+}
+
+pub fn write_toon(orders: Vec<Order>) -> str from {} fails { hemawire.Error } {
+    let value = hemawire.to_value(orders, .{ format: .Toon })?
+    hemawire_toon.encode_value(value)?
+}
