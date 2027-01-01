@@ -1,0 +1,84 @@
+/// Deterministic inputs. Nothing is random: the same name and size always give the same tree.
+namespace hemawire_encode_bench
+
+/// What the rows look like, and which one of them breaks the table.
+@derive(Copy, Eq, Show)
+pub enum Shape {
+    /// Every row has the same columns, so the list is a table.
+    Uniform,
+    /// The last row has one column more. The writer reads every row before it settles on the list form.
+    LastDiffers,
+    /// The first row has one column more. The same rows as `LastDiffers`, but the second row already settles it.
+    FirstDiffers,
+    /// A table of strings that need no quotes.
+    Plain,
+    /// A table of strings of the same length that all need quotes and escapes.
+    Escaped,
+}
+
+pub struct Case {
+    pub name: str
+    pub shape: Shape
+    pub rows: u64
+    pub columns: u64
+    /// Levels of column groups. The leaves stay `columns` in all.
+    pub depth: u64
+}
+
+pub fn case_of(shape: Shape, rows: u64, columns: u64, depth: u64 = 0) -> Case {
+    Case { name: "${shape}_r${rows}_c${columns}_d${depth}", shape, rows, columns, depth }
+}
+
+/// The leaves `from..columns` of one row. With `depth` above 0, half of them go into a group named `g`.
+priv fn leaves(shape: Shape, row: u64, from: u64, columns: u64, depth: u64, extra: bool) -> std.json.Value {
+    let obj = std.json.object()
+    let here = if depth == 0 { columns } else { from + (columns - from) / 2 }
+    for i in from..here {
+        let cell: std.json.Value = match shape {
+            .Plain => .Str("abcdefgh"),
+            .Escaped => .Str("a\"b\\c\n,:"),
+            .Uniform | .LastDiffers | .FirstDiffers => std.json.Value.from_u64(9007199254740993u64 + row + i),
+        }
+        obj.push("c$i", cell)
+    }
+    if depth > 0 { obj.push("g", leaves(shape, row, here, columns, depth - 1, false)) }
+    if extra { obj.push("x", std.json.Value.from_u64(1)) }
+    obj.finish()
+}
+
+pub fn input(c: Case) -> std.json.Value {
+    let items = std.buf.new<std.json.Value>()
+    for row in 0..c.rows {
+        let extra = (c.shape == .LastDiffers && row + 1 == c.rows) || (c.shape == .FirstDiffers && row == 0)
+        std.buf.push(mut items, leaves(c.shape, row, 0, c.columns, c.depth, extra))
+    }
+    .List(items)
+}
+
+/// Whether the text is in the form the case is meant to measure.
+pub fn right_form(c: Case, text: str) -> bool {
+    match c.shape {
+        .Uniform | .Plain | .Escaped => text.starts_with("[${c.rows}]{"),
+        .LastDiffers | .FirstDiffers => text.starts_with("[${c.rows}]:\n"),
+    }
+}
+
+/// The same tree as the writer's own type, for timing the writer alone.
+pub fn writer_tree(value: std.json.Value) -> toon.Value fails { toon.CommentLine } {
+    match value {
+        .Null => .Null
+        .Bool(on) => .Bool(on)
+        .Str(s) => .Text(s.clone())
+        .Number(n) => toon.raw_string(n.text)?
+        .List(items) => {
+            let out: Vec<toon.Value> = []
+            for i in 0..std.buf.len(items) { out.push(writer_tree(std.buf.get(items, i))?) }
+            .Array(out)
+        }
+        .Object { keys, values } => {
+            let out: Map<str, toon.Value> = Map.new()
+            for i in 0..keys.len() { out.insert(keys[i].clone(), writer_tree(values[i])?) }
+            .Object(out)
+        }
+    }
+}

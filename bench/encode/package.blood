@@ -1,0 +1,18 @@
+Package {
+    name: "hemawire_encode_bench"
+    entry: "hemawire_encode_bench.main"
+    caps: [.Stdio]
+    deps: [
+        Dep { name: "hemawire" },
+        Dep { name: "hemawire_toon" },
+        // The writer alone, for the cost of layout and text without HemaWire's check and copy.
+        Dep {
+            name: "toon"
+            source: .Git {
+                url: "https://github.com/davidbasilefilho/toon-blood.git"
+                rev: "eb945b8690ad6e22d0ce70709af8184fc415ddce"
+            }
+            caps: []
+        },
+    ]
+}

@@ -1,0 +1,71 @@
+/// `blood run --release hemawire_encode_bench.main` lists every input with its size in the written text, and
+/// fails if one of them is not in the form it is meant to measure.
+namespace hemawire_encode_bench
+
+pub fn main() fails { std.sys.IoError, hemawire.Error } {
+    provide { std.sys.Host } {
+        std.sys.Stdio.write_out("case\trows\tcolumns\tdepth\tbytes\n")?
+        let all = sizes_cases()
+        for i in 0..all.len() {
+            let text = hemawire_toon.encode_value(input(all[i]))?
+            assert right_form(all[i], text)
+            std.sys.Stdio.write_out("${all[i].shape}\t${all[i].rows}\t${all[i].columns}\t${all[i].depth}\t${text.len()}\n")?
+        }
+    }
+}
+
+priv fn sizes_cases() -> Vec<Case> {
+    let out: Vec<Case> = []
+    out.push(case_of(.Uniform, 100, 2, 0))
+    out.push(case_of(.LastDiffers, 100, 2, 0))
+    out.push(case_of(.FirstDiffers, 100, 2, 0))
+    out.push(case_of(.Uniform, 100, 8, 0))
+    out.push(case_of(.LastDiffers, 100, 8, 0))
+    out.push(case_of(.FirstDiffers, 100, 8, 0))
+    out.push(case_of(.Uniform, 100, 32, 0))
+    out.push(case_of(.LastDiffers, 100, 32, 0))
+    out.push(case_of(.FirstDiffers, 100, 32, 0))
+    out.push(case_of(.Uniform, 1000, 2, 0))
+    out.push(case_of(.LastDiffers, 1000, 2, 0))
+    out.push(case_of(.FirstDiffers, 1000, 2, 0))
+    out.push(case_of(.Uniform, 1000, 8, 0))
+    out.push(case_of(.LastDiffers, 1000, 8, 0))
+    out.push(case_of(.FirstDiffers, 1000, 8, 0))
+    out.push(case_of(.Uniform, 1000, 32, 0))
+    out.push(case_of(.LastDiffers, 1000, 32, 0))
+    out.push(case_of(.FirstDiffers, 1000, 32, 0))
+    out.push(case_of(.Uniform, 10000, 2, 0))
+    out.push(case_of(.LastDiffers, 10000, 2, 0))
+    out.push(case_of(.FirstDiffers, 10000, 2, 0))
+    out.push(case_of(.Uniform, 10000, 8, 0))
+    out.push(case_of(.LastDiffers, 10000, 8, 0))
+    out.push(case_of(.FirstDiffers, 10000, 8, 0))
+    out.push(case_of(.Uniform, 10000, 32, 0))
+    out.push(case_of(.LastDiffers, 10000, 32, 0))
+    out.push(case_of(.FirstDiffers, 10000, 32, 0))
+    out.push(case_of(.Plain, 100, 2, 0))
+    out.push(case_of(.Escaped, 100, 2, 0))
+    out.push(case_of(.Plain, 100, 8, 0))
+    out.push(case_of(.Escaped, 100, 8, 0))
+    out.push(case_of(.Plain, 1000, 2, 0))
+    out.push(case_of(.Escaped, 1000, 2, 0))
+    out.push(case_of(.Plain, 1000, 8, 0))
+    out.push(case_of(.Escaped, 1000, 8, 0))
+    out.push(case_of(.Plain, 10000, 2, 0))
+    out.push(case_of(.Escaped, 10000, 2, 0))
+    out.push(case_of(.Plain, 10000, 8, 0))
+    out.push(case_of(.Escaped, 10000, 8, 0))
+    out.push(case_of(.Uniform, 100, 8, 1))
+    out.push(case_of(.LastDiffers, 100, 8, 1))
+    out.push(case_of(.Uniform, 100, 8, 3))
+    out.push(case_of(.LastDiffers, 100, 8, 3))
+    out.push(case_of(.Uniform, 1000, 8, 1))
+    out.push(case_of(.LastDiffers, 1000, 8, 1))
+    out.push(case_of(.Uniform, 1000, 8, 3))
+    out.push(case_of(.LastDiffers, 1000, 8, 3))
+    out.push(case_of(.Uniform, 10000, 8, 1))
+    out.push(case_of(.LastDiffers, 10000, 8, 1))
+    out.push(case_of(.Uniform, 10000, 8, 3))
+    out.push(case_of(.LastDiffers, 10000, 8, 3))
+    out
+}

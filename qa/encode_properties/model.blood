@@ -1,0 +1,246 @@
+/// Records with a known shape, and the TOON 4.4 text that section 9 asks for them. Nothing here calls the
+/// writer, and every spelling of a string or key is written by hand, so no quoting rule is shared with it.
+namespace encode_properties
+
+pub enum Cell {
+    /// An index into `scalars`.
+    Scalar(u64),
+    Group(Vec<Member>),
+    /// A list of scalars.
+    Items(Vec<u64>),
+}
+
+pub struct Member {
+    pub key: Key
+    pub cell: Cell
+}
+
+/// A key and its spelling in TOON (section 7.3).
+pub struct Key {
+    pub name: str
+    pub spelled: str
+}
+
+/// A value and its spelling under each delimiter (sections 7.1, 7.2 and 11).
+pub struct Sample {
+    pub value: std.json.Value
+    pub comma: str
+    pub tab: str
+    pub pipe: str
+}
+
+priv fn same(value: std.json.Value, text: str) -> Sample {
+    Sample { value: value.clone(), comma: text.clone(), tab: text.clone(), pipe: text.clone() }
+}
+
+priv fn split(raw: str, comma: str, tab: str, pipe: str) -> Sample {
+    Sample { value: .Str(raw.clone()), comma: comma.clone(), tab: tab.clone(), pipe: pipe.clone() }
+}
+
+pub fn scalars() -> Vec<Sample> {
+    let out: Vec<Sample> = []
+    out.push(same(.Null, "null"))
+    out.push(same(.Bool(true), "true"))
+    out.push(same(.Bool(false), "false"))
+    out.push(same(std.json.Value.from_u64(0), "0"))
+    out.push(same(std.json.Value.from_u64(9007199254740993u64), "9007199254740993"))
+    out.push(same(std.json.Value.from_u64(18446744073709551615u64), "18446744073709551615"))
+    out.push(same(.Str("plain text"), "plain text"))
+    out.push(same(.Str("東京"), "東京"))
+    out.push(same(.Str(""), "\"\""))
+    out.push(same(.Str(" padded "), "\" padded \""))
+    out.push(same(.Str("true"), "\"true\""))
+    out.push(same(.Str("null"), "\"null\""))
+    out.push(same(.Str("42"), "\"42\""))
+    out.push(same(.Str("05"), "\"05\""))
+    out.push(same(.Str("-x"), "\"-x\""))
+    out.push(same(.Str("#x"), "\"#x\""))
+    out.push(same(.Str("a: b"), "\"a: b\""))
+    out.push(same(.Str("[1]"), "\"[1]\""))
+    out.push(same(.Str("{a}"), "\"{a}\""))
+    out.push(same(.Str("say \"hi\""), "\"say \\\"hi\\\"\""))
+    out.push(same(.Str("back\\slash"), "\"back\\\\slash\""))
+    out.push(same(.Str("line\nbreak"), "\"line\\nbreak\""))
+    out.push(same(.Str("cr\rhere"), "\"cr\\rhere\""))
+    out.push(same(.Str("tab\there"), "\"tab\\there\""))
+    out.push(split("a,b", "\"a,b\"", "a,b", "a,b"))
+    out.push(split("c|d", "c|d", "c|d", "\"c|d\""))
+    out
+}
+
+/// Key `i` of an object, in one of the spellings. The index keeps keys distinct.
+pub fn key(i: u64, style: u64) -> Key {
+    match style {
+        0 => Key { name: "c$i", spelled: "c$i" },
+        1 => Key { name: "_a.$i", spelled: "_a.$i" },
+        2 => Key { name: "k $i", spelled: "\"k $i\"" },
+        3 => Key { name: "$i", spelled: "\"$i\"" },
+        _ => Key { name: "k-$i", spelled: "\"k-$i\"" },
+    }
+}
+
+pub struct Layout {
+    pub delimiter: hemawire_toon.Delimiter
+    pub indent: u64
+    /// The key the list stands under. None when the list is the document.
+    pub under: Option<str>
+}
+
+priv fn Layout.separator(l: Layout) -> str {
+    match l.delimiter {
+        .Comma => ",",
+        .Tab => "\t",
+        .Pipe => "|",
+    }
+}
+
+priv fn Layout.mark(l: Layout) -> str {
+    match l.delimiter {
+        .Comma => "",
+        .Tab => "\t",
+        .Pipe => "|",
+    }
+}
+
+priv fn Layout.spell(l: Layout, pool: Vec<Sample>, index: u64) -> str {
+    match l.delimiter {
+        .Comma => pool[index].comma.clone(),
+        .Tab => pool[index].tab.clone(),
+        .Pipe => pool[index].pipe.clone(),
+    }
+}
+
+priv fn Layout.spaces(l: Layout, depth: u64) -> str {
+    let out = ""
+    for _ in 0..(depth * l.indent) { out = "$out " }
+    out
+}
+
+priv fn Layout.head(l: Layout, count: u64) -> str {
+    let name = match l.under {
+        .Some(text) => text.clone(),
+        .None => "",
+    }
+    "$name[$count${l.mark()}]"
+}
+
+// The input tree.
+
+priv fn tree_of(pool: Vec<Sample>, cell: Cell) -> std.json.Value {
+    match cell {
+        .Scalar(i) => pool[i].value.clone(),
+        .Group(members) => object_of(pool, members),
+        .Items(indexes) => {
+            let items = std.buf.new<std.json.Value>()
+            for i in 0..indexes.len() { std.buf.push(mut items, pool[indexes[i]].value.clone()) }
+            .List(items)
+        }
+    }
+}
+
+priv fn object_of(pool: Vec<Sample>, members: Vec<Member>) -> std.json.Value {
+    let obj = std.json.object()
+    for i in 0..members.len() { obj.push(members[i].key.name.clone(), tree_of(pool, members[i].cell)) }
+    obj.finish()
+}
+
+/// The list of `rows`, wrapped in an object when the layout names a key. A row that is not a group stands
+/// in the list as it is.
+pub fn document(l: Layout, pool: Vec<Sample>, rows: Vec<Cell>) -> std.json.Value {
+    let items = std.buf.new<std.json.Value>()
+    for i in 0..rows.len() { std.buf.push(mut items, tree_of(pool, rows[i])) }
+    let list: std.json.Value = .List(items)
+    match l.under {
+        .None => list,
+        .Some(name) => {
+            let obj = std.json.object()
+            obj.push(name, list)
+            obj.finish()
+        }
+    }
+}
+
+// The table form: one header from the first row, then each row in the header's order.
+
+priv fn columns(l: Layout, members: Vec<Member>) -> str {
+    let out = "{"
+    for i in 0..members.len() {
+        if i > 0 { out = "$out${l.separator()}" }
+        out = "$out${members[i].key.spelled}"
+        if members[i].cell is .Group(inner) { out = "$out${columns(l, inner)}" }
+    }
+    "$out}"
+}
+
+priv fn cells(l: Layout, pool: Vec<Sample>, header: Vec<Member>, row: Vec<Member>) -> str {
+    let out = ""
+    for i in 0..header.len() {
+        if i > 0 { out = "$out${l.separator()}" }
+        for j in 0..row.len() {
+            if row[j].key.name != header[i].key.name { continue }
+            match row[j].cell {
+                .Scalar(index) => { out = "$out${l.spell(pool, index)}" }
+                .Group(inner) => {
+                    let .Group(wanted) = header[i].cell else { assert false; return out }
+                    out = "$out${cells(l, pool, wanted, inner)}"
+                }
+                .Items(_) => { assert false }
+            }
+        }
+    }
+    out
+}
+
+/// Section 9.3. Only for rows that are all groups with the same keys at every depth.
+pub fn table(l: Layout, pool: Vec<Sample>, rows: Vec<Cell>) -> str {
+    let .Group(first) = rows[0] else { assert false; return "" }
+    let out = "${l.head(rows.len())}${columns(l, first)}:"
+    for i in 0..rows.len() {
+        let .Group(row) = rows[i] else { assert false; return "" }
+        out = "$out\n${l.spaces(1)}${cells(l, pool, first, row)}"
+    }
+    out
+}
+
+// The list form: each row is a hyphen line, with its fields two levels down.
+
+priv fn field(l: Layout, pool: Vec<Sample>, lead: str, depth: u64, member: Member) -> str {
+    let start = "\n$lead${member.key.spelled}"
+    match member.cell {
+        .Scalar(i) => "$start: ${l.spell(pool, i)}",
+        .Group(inner) => {
+            let out = "$start:"
+            for i in 0..inner.len() { out = "$out${field(l, pool, l.spaces(depth + 1), depth + 1, inner[i])}" }
+            out
+        }
+        .Items(indexes) => {
+            if indexes.is_empty() { return "$start: []" }
+            let out = "$start[${indexes.len()}${l.mark()}]:"
+            for i in 0..indexes.len() {
+                let gap = if i == 0 { " " } else { l.separator() }
+                out = "$out$gap${l.spell(pool, indexes[i])}"
+            }
+            out
+        }
+    }
+}
+
+/// Section 9.4. Only for rows that are scalars, or non-empty groups that are not themselves keyed tables.
+pub fn list(l: Layout, pool: Vec<Sample>, rows: Vec<Cell>) -> str {
+    let out = "${l.head(rows.len())}:"
+    let hyphen = "${l.spaces(1)}-"
+    // The first field shares the hyphen's line. It still counts as depth 2, so its children are at depth 3.
+    for i in 0..rows.len() {
+        match rows[i] {
+            .Scalar(index) => { out = "$out\n$hyphen ${l.spell(pool, index)}" }
+            .Group(members) => {
+                for j in 0..members.len() {
+                    let lead = if j == 0 { "$hyphen " } else { l.spaces(2) }
+                    out = "$out${field(l, pool, lead, 2, members[j])}"
+                }
+            }
+            .Items(_) => { assert false }
+        }
+    }
+    out
+}

@@ -1,0 +1,131 @@
+/// Random uniform records, and the changes that must stop them being written as a table. The first member of
+/// every object is an `anchor` that stays a scalar, so no object here ever qualifies as a keyed table.
+namespace encode_properties
+
+/// The shape of a record: a key, and the shape below it for a group.
+pub struct Column {
+    pub key: Key
+    pub parts: Vec<Column>
+}
+
+/// Two to four columns. `grouped` makes the last one a group.
+pub fn shape(mut t: std.Tape, depth: u64, grouped: bool) -> Vec<Column> {
+    let count = 2 + t.pick(3)
+    let out: Vec<Column> = []
+    for i in 0..count {
+        let nest = i > 0 && depth < 2 && ((grouped && i + 1 == count) || t.pick(4) == 0)
+        let k = key(i, t.pick(5))
+        let parts: Vec<Column> = if nest { shape(mut t, depth + 1, false) } else { [] }
+        out.push(Column { key: k, parts })
+    }
+    out
+}
+
+priv fn copy_key(k: Key) -> Key { Key { name: k.name.clone(), spelled: k.spelled.clone() } }
+
+priv fn scalar(mut t: std.Tape, pool: Vec<Sample>) -> Cell { .Scalar(t.pick(pool.len())) }
+
+/// A record of this shape, with its members in a random order.
+pub fn record(mut t: std.Tape, pool: Vec<Sample>, columns: Vec<Column>) -> Vec<Member> {
+    let left: Vec<u64> = []
+    for i in 0..columns.len() { left.push(i) }
+    let out: Vec<Member> = []
+    while !left.is_empty() {
+        let at = t.pick(left.len())
+        let i = left[at]
+        let rest: Vec<u64> = []
+        for j in 0..left.len() {
+            if j != at { rest.push(left[j]) }
+        }
+        left = rest
+        let cell: Cell = if columns[i].parts.is_empty() { scalar(mut t, pool) } else { .Group(record(mut t, pool, columns[i].parts)) }
+        out.push(Member { key: copy_key(columns[i].key), cell })
+    }
+    out
+}
+
+/// The ways a row can stop matching the others.
+@derive(Copy, Eq, Show)
+pub enum Change { Missing, Extra, Renamed, Nested, Flattened, Listed, Emptied, NotAnObject }
+
+pub fn changes() -> Vec<Change> {
+    [.Missing, .Extra, .Renamed, .Nested, .Flattened, .Listed, .Emptied, .NotAnObject]
+}
+
+priv fn is_anchor(k: Key) -> bool { k.name == "c0" || k.name == "_a.0" || k.name == "k 0" || k.name == "0" || k.name == "k-0" }
+
+/// `row` with one change applied to one of its members that is not the anchor.
+pub fn broken(mut t: std.Tape, pool: Vec<Sample>, row: Vec<Member>, change: Change) -> Cell {
+    if change == .NotAnObject { return scalar(mut t, pool) }
+    // Flattening needs a group. Every other change takes any member but the anchor.
+    let open: Vec<u64> = []
+    for i in 0..row.len() {
+        if !is_anchor(row[i].key) && (change != .Flattened || row[i].cell is .Group(_)) { open.push(i) }
+    }
+    assert !open.is_empty()
+    let target = open[t.pick(open.len())]
+    let out: Vec<Member> = []
+    for i in 0..row.len() {
+        let k = copy_key(row[i].key)
+        if i != target {
+            out.push(Member { key: k, cell: copy_cell(row[i].cell) })
+            continue
+        }
+        // Half of the changes inside a group are made one level further down.
+        if change != .Flattened && change != .Renamed && t.pick(2) == 0 {
+            if row[i].cell is .Group(inner) {
+                out.push(Member { key: k, cell: broken(mut t, pool, inner, change) })
+                continue
+            }
+        }
+        match change {
+            .Missing => {}
+            .Extra => {
+                out.push(Member { key: k, cell: copy_cell(row[i].cell) })
+                out.push(Member { key: Key { name: "extra", spelled: "extra" }, cell: scalar(mut t, pool) })
+            }
+            .Renamed => { out.push(Member { key: Key { name: "other", spelled: "other" }, cell: copy_cell(row[i].cell) }) }
+            .Nested => {
+                // A scalar becomes a group. A group that was not entered above becomes a scalar.
+                let inner: Vec<Member> = []
+                inner.push(Member { key: Key { name: "z", spelled: "z" }, cell: scalar(mut t, pool) })
+                let cell: Cell = if row[i].cell is .Group(_) { scalar(mut t, pool) } else { .Group(inner) }
+                out.push(Member { key: k, cell })
+            }
+            .Flattened => { out.push(Member { key: k, cell: scalar(mut t, pool) }) }
+            .Listed => {
+                let items: Vec<u64> = []
+                for _ in 0..t.pick(3) { items.push(t.pick(pool.len())) }
+                out.push(Member { key: k, cell: .Items(items) })
+            }
+            .Emptied => {
+                let none: Vec<Member> = []
+                out.push(Member { key: k, cell: .Group(none) })
+            }
+            .NotAnObject => {}
+        }
+    }
+    .Group(out)
+}
+
+pub fn copy_cell(cell: Cell) -> Cell {
+    match cell {
+        .Scalar(i) => .Scalar(i),
+        .Group(members) => {
+            let out: Vec<Member> = []
+            for i in 0..members.len() { out.push(Member { key: copy_key(members[i].key), cell: copy_cell(members[i].cell) }) }
+            .Group(out)
+        }
+        .Items(indexes) => {
+            let out: Vec<u64> = []
+            for i in 0..indexes.len() { out.push(indexes[i]) }
+            .Items(out)
+        }
+    }
+}
+
+pub fn layout(mut t: std.Tape) -> Layout {
+    let delimiters: Vec<hemawire_toon.Delimiter> = [.Comma, .Tab, .Pipe]
+    let under: Option<str> = if t.pick(2) == 0 { .None } else { .Some("items") }
+    Layout { delimiter: delimiters[t.pick(3)], indent: 1 + t.pick(4), under }
+}

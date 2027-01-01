@@ -1,0 +1,100 @@
+/// One benchmark per case. Each input is built and its form checked before the timed loop, which does no I/O.
+namespace hemawire_encode_bench
+
+/// `hemawire_toon.encode_value`: the check, the copy into the writer's tree and the writing.
+priv fn encode_all(mut b: std.perf.Bencher, c: Case) -> u64 {
+    let value = input(c)
+    let first = try hemawire_toon.encode_value(value)
+    let .Ok(expected) = first else { assert false; return 0 }
+    assert right_form(c, expected)
+    let sum = 0u64
+    while b.step() {
+        let written = try hemawire_toon.encode_value(value)
+        let .Ok(text) = written else { assert false; return 0 }
+        sum = sum.wrapping_add(text.len())
+    }
+    sum
+}
+
+/// `toon.encode` alone, on a tree built beforehand: the choice of form and the writing.
+priv fn write_only(mut b: std.perf.Bencher, c: Case) -> u64 {
+    let converted = try writer_tree(input(c))
+    let .Ok(tree) = converted else { assert false; return 0 }
+    assert right_form(c, toon.encode(tree))
+    let sum = 0u64
+    while b.step() { sum = sum.wrapping_add(toon.encode(tree).len()) }
+    sum
+}
+
+/// `hemawire.check_tree` alone.
+priv fn check_only(mut b: std.perf.Bencher, c: Case) -> u64 {
+    let value = input(c)
+    let sum = 0u64
+    while b.step() {
+        let checked = try hemawire.check_tree(value, hemawire.Context { format: .Toon }, hemawire.Limits {})
+        let .Ok(_) = checked else { assert false; return 0 }
+        sum = sum.wrapping_add(1)
+    }
+    sum
+}
+
+pub fn bench_encode_uniform_r100_c2_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.Uniform, 100, 2, 0)) }
+pub fn bench_encode_last_differs_r100_c2_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.LastDiffers, 100, 2, 0)) }
+pub fn bench_encode_first_differs_r100_c2_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.FirstDiffers, 100, 2, 0)) }
+pub fn bench_encode_uniform_r100_c8_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.Uniform, 100, 8, 0)) }
+pub fn bench_encode_last_differs_r100_c8_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.LastDiffers, 100, 8, 0)) }
+pub fn bench_encode_first_differs_r100_c8_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.FirstDiffers, 100, 8, 0)) }
+pub fn bench_encode_uniform_r100_c32_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.Uniform, 100, 32, 0)) }
+pub fn bench_encode_last_differs_r100_c32_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.LastDiffers, 100, 32, 0)) }
+pub fn bench_encode_first_differs_r100_c32_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.FirstDiffers, 100, 32, 0)) }
+pub fn bench_encode_uniform_r1000_c2_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.Uniform, 1000, 2, 0)) }
+pub fn bench_encode_last_differs_r1000_c2_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.LastDiffers, 1000, 2, 0)) }
+pub fn bench_encode_first_differs_r1000_c2_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.FirstDiffers, 1000, 2, 0)) }
+pub fn bench_encode_uniform_r1000_c8_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.Uniform, 1000, 8, 0)) }
+pub fn bench_encode_last_differs_r1000_c8_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.LastDiffers, 1000, 8, 0)) }
+pub fn bench_encode_first_differs_r1000_c8_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.FirstDiffers, 1000, 8, 0)) }
+pub fn bench_encode_uniform_r1000_c32_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.Uniform, 1000, 32, 0)) }
+pub fn bench_encode_last_differs_r1000_c32_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.LastDiffers, 1000, 32, 0)) }
+pub fn bench_encode_first_differs_r1000_c32_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.FirstDiffers, 1000, 32, 0)) }
+pub fn bench_encode_uniform_r10000_c2_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.Uniform, 10000, 2, 0)) }
+pub fn bench_encode_last_differs_r10000_c2_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.LastDiffers, 10000, 2, 0)) }
+pub fn bench_encode_first_differs_r10000_c2_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.FirstDiffers, 10000, 2, 0)) }
+pub fn bench_encode_uniform_r10000_c8_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.Uniform, 10000, 8, 0)) }
+pub fn bench_encode_last_differs_r10000_c8_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.LastDiffers, 10000, 8, 0)) }
+pub fn bench_encode_first_differs_r10000_c8_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.FirstDiffers, 10000, 8, 0)) }
+pub fn bench_encode_uniform_r10000_c32_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.Uniform, 10000, 32, 0)) }
+pub fn bench_encode_last_differs_r10000_c32_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.LastDiffers, 10000, 32, 0)) }
+pub fn bench_encode_first_differs_r10000_c32_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.FirstDiffers, 10000, 32, 0)) }
+pub fn bench_encode_plain_r100_c2_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.Plain, 100, 2, 0)) }
+pub fn bench_encode_escaped_r100_c2_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.Escaped, 100, 2, 0)) }
+pub fn bench_encode_plain_r100_c8_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.Plain, 100, 8, 0)) }
+pub fn bench_encode_escaped_r100_c8_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.Escaped, 100, 8, 0)) }
+pub fn bench_encode_plain_r1000_c2_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.Plain, 1000, 2, 0)) }
+pub fn bench_encode_escaped_r1000_c2_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.Escaped, 1000, 2, 0)) }
+pub fn bench_encode_plain_r1000_c8_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.Plain, 1000, 8, 0)) }
+pub fn bench_encode_escaped_r1000_c8_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.Escaped, 1000, 8, 0)) }
+pub fn bench_encode_plain_r10000_c2_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.Plain, 10000, 2, 0)) }
+pub fn bench_encode_escaped_r10000_c2_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.Escaped, 10000, 2, 0)) }
+pub fn bench_encode_plain_r10000_c8_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.Plain, 10000, 8, 0)) }
+pub fn bench_encode_escaped_r10000_c8_d0(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.Escaped, 10000, 8, 0)) }
+pub fn bench_encode_uniform_r100_c8_d1(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.Uniform, 100, 8, 1)) }
+pub fn bench_encode_last_differs_r100_c8_d1(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.LastDiffers, 100, 8, 1)) }
+pub fn bench_encode_uniform_r100_c8_d3(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.Uniform, 100, 8, 3)) }
+pub fn bench_encode_last_differs_r100_c8_d3(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.LastDiffers, 100, 8, 3)) }
+pub fn bench_encode_uniform_r1000_c8_d1(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.Uniform, 1000, 8, 1)) }
+pub fn bench_encode_last_differs_r1000_c8_d1(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.LastDiffers, 1000, 8, 1)) }
+pub fn bench_encode_uniform_r1000_c8_d3(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.Uniform, 1000, 8, 3)) }
+pub fn bench_encode_last_differs_r1000_c8_d3(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.LastDiffers, 1000, 8, 3)) }
+pub fn bench_encode_uniform_r10000_c8_d1(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.Uniform, 10000, 8, 1)) }
+pub fn bench_encode_last_differs_r10000_c8_d1(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.LastDiffers, 10000, 8, 1)) }
+pub fn bench_encode_uniform_r10000_c8_d3(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.Uniform, 10000, 8, 3)) }
+pub fn bench_encode_last_differs_r10000_c8_d3(mut b: std.perf.Bencher) -> u64 { encode_all(mut b, case_of(.LastDiffers, 10000, 8, 3)) }
+
+pub fn bench_writer_uniform_r10000_c8_d0(mut b: std.perf.Bencher) -> u64 { write_only(mut b, case_of(.Uniform, 10000, 8, 0)) }
+pub fn bench_check_uniform_r10000_c8_d0(mut b: std.perf.Bencher) -> u64 { check_only(mut b, case_of(.Uniform, 10000, 8, 0)) }
+pub fn bench_writer_last_differs_r10000_c8_d0(mut b: std.perf.Bencher) -> u64 { write_only(mut b, case_of(.LastDiffers, 10000, 8, 0)) }
+pub fn bench_check_last_differs_r10000_c8_d0(mut b: std.perf.Bencher) -> u64 { check_only(mut b, case_of(.LastDiffers, 10000, 8, 0)) }
+pub fn bench_writer_first_differs_r10000_c8_d0(mut b: std.perf.Bencher) -> u64 { write_only(mut b, case_of(.FirstDiffers, 10000, 8, 0)) }
+pub fn bench_check_first_differs_r10000_c8_d0(mut b: std.perf.Bencher) -> u64 { check_only(mut b, case_of(.FirstDiffers, 10000, 8, 0)) }
+pub fn bench_writer_escaped_r10000_c8_d0(mut b: std.perf.Bencher) -> u64 { write_only(mut b, case_of(.Escaped, 10000, 8, 0)) }
+pub fn bench_check_escaped_r10000_c8_d0(mut b: std.perf.Bencher) -> u64 { check_only(mut b, case_of(.Escaped, 10000, 8, 0)) }

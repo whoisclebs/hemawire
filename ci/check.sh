@@ -12,6 +12,7 @@ blood test --engine vm --seeds 0:100 --frozen
 core/derive_schema_check.sh
 qa/derive_consumer/run.sh
 qa/derive_policy/run.sh
+qa/encode_properties/run.sh
 examples/custom_format/boundary.sh
 qa/derive_diagnostics/run.sh
 blood run orders.main --frozen
