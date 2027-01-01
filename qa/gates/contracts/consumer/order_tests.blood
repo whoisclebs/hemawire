@@ -1,0 +1,54 @@
+namespace gate_consumer
+
+priv fn read(text: str) -> Order from {} fails { hemawire.Error } {
+    let value = hemawire_json.decode_value(text)?
+    hemawire.from_value<Order>(value, .{ format: .Json })?
+}
+
+test "a manual model round-trips through the JSON adapter byte for byte" {
+    let text = r#"{"id":18446744073709551615,"balance":-9223372036854775808,"customer":"Ana, Silva","tags":["a","b"],"note":null,"stock":{"z":9007199254740993,"a":0}}"#
+    let order = read(text)?
+    assert order.id == 18446744073709551615
+    let value = hemawire.to_value(order, .{ format: .Json })?
+    assert hemawire_json.encode_value(value)? == text
+}
+
+test "errors name the exact field" {
+    let wrong = try read(r#"{"id":1,"balance":0,"customer":"x","tags":["a",2],"stock":{}}"#)
+    let .Err(e) = wrong else { assert false; return }
+    assert e.kind == .Type
+    assert e.context.path() == "$$.tags[1]"
+
+    let unknown = try read(r#"{"id":1,"balance":0,"customer":"x","tags":[],"stock":{},"extra":1}"#)
+    let .Err(e) = unknown else { assert false; return }
+    assert e.kind == .Unknown
+    assert e.context.path() == "$$.extra"
+
+    let repeated = try read(r#"{"id":1,"id":2,"balance":0,"customer":"x","tags":[],"stock":{}}"#)
+    let .Err(e) = repeated else { assert false; return }
+    assert e.kind == .DuplicateKey
+    assert e.context.path() == "$$.id"
+}
+
+test "the TOON option types are public" {
+    let write = hemawire_toon.EncodeOptions {}
+    let read = hemawire_toon.DecodeOptions {}
+    assert write.indent == 2
+    assert read.strict
+}
+
+test "defaults, limits and positions are part of the public core" {
+    let ctx = hemawire.Context { format: .Json }
+    let empty = hemawire_json.decode_value("{}")?
+    assert hemawire.or_default<u64>(empty, "page", 7, ctx)? == 7
+
+    let limits = hemawire.Limits { max_depth: 0 }
+    let checked = try hemawire.check_tree(empty, ctx, limits)
+    let .Err(e) = checked else { assert false; return }
+    assert e.kind == .Limit
+
+    let cut = try hemawire_json.decode_value("{")
+    let .Err(e) = cut else { assert false; return }
+    assert e.kind == .Syntax
+    assert e.context.position is .Some(_)
+}
