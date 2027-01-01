@@ -126,6 +126,7 @@ pub struct DecodeOptions {
     pub limits: hemawire.Limits = hemawire.Limits {}
 }
 pub struct EncodeOptions {
+    pub indent: u64 = 0
     pub non_finite: hemawire.NonFinite = .Reject
     pub limits: hemawire.Limits = hemawire.Limits {}
 }
@@ -138,7 +139,8 @@ pub fn decode<T: hemawire.Model>(input: str, options: DecodeOptions = DecodeOpti
 pub fn encode<T: hemawire.Model>(value: T, options: EncodeOptions = EncodeOptions {}) -> str from {} fails { hemawire.Error }
 ```
 
-- Exactly one document. Output is compact JSON.
+- Exactly one document. Output is compact JSON. A non-zero `indent` writes one member or element per line with that
+  many spaces per level, at most 256, with no final newline. Tokens are the same as in compact output.
 - `std.json.Bad` never escapes. It becomes `Syntax` (or `Limit` for size and depth) with `format: .Json` and the
   position from `Bad.location` when there is one. Errors from the model have no position in 0.1.0.
 - Invalid UTF-8, a byte order mark and lone surrogates are rejected.

@@ -261,6 +261,27 @@ Tests: `repeated and unknown keys`, plus
 [`repeated keys survive a read and are refused by a write`](../../json/value_tests.blood) for the dynamic calls and
 [`an unknown field follows the option of each call`](../../json/typed_tests.blood) for manual models.
 
+## Indented JSON
+
+JSON is written compact. Set `indent` on the encode options for one member or element per line.
+
+```blood
+let text = hemawire_json.encode<Order>(order, .{ indent: 2 })?
+```
+
+```json
+{
+  "id": 9007199254740993,
+  "customer": "Ana, Silva",
+  "total_cents": 1990
+}
+```
+
+`encode_value` takes the same option. Numbers and strings are written as in compact output, and there is no final
+newline. `0`, the default, writes compact JSON, and values above 256 write 256 spaces.
+
+Test: `indented JSON keeps every digit`.
+
 ## When two documents are equal
 
 Compare what the model holds, not the text. `1.500` and `15e-1` are the same number, and
