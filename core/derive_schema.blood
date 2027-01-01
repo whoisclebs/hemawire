@@ -9,6 +9,14 @@ pub struct FieldDescriptor {
     pub ty: std.meta.Ty
     /// Whether the type is `Option<T>`.
     pub optional: bool
+    /// The read-only second name, or empty when there is none.
+    pub alias: str
+    /// Whether the field stays off the wire in both directions.
+    pub skip: bool
+    /// Whether `None` leaves the key out.
+    pub omit_none: bool
+    /// Whether the declaration carries a default, as in `pub retries: u64 = 3`.
+    pub defaulted: bool
 }
 
 /// Read the derive target into descriptors, in declaration order. Every refusal happens here,
@@ -28,26 +36,69 @@ pub fn describe_fields(s: std.meta.Schema) -> Vec<FieldDescriptor> fails { std.m
         if wire_name == "" {
             fail std.meta.Refused { field: f.name.clone(), reason: "rename must not be empty" }
         }
-        for other in out {
-            if other.wire_name == wire_name {
+        let alias = std.meta.attr_str(f.attrs, "alias", "")?
+        if alias == "" && std.meta.has_attr(f.attrs, "alias")? {
+            fail std.meta.Refused { field: f.name.clone(), reason: "alias must not be empty" }
+        }
+        let skip = std.meta.attr_bool(f.attrs, "skip")?
+        let omit_none = std.meta.attr_bool(f.attrs, "omit_none")?
+        let defaulted = !(f.default is .Required)
+        let optional = std.meta.is_instance(s, f.ty, "std.Option", 1)
+
+        if skip {
+            if std.meta.has_attr(f.attrs, "rename")? || alias != "" || omit_none {
                 fail std.meta.Refused {
                     field: f.name.clone(),
-                    reason: "fields `${other.name}` and `${f.name}` use the external name `$wire_name`",
+                    reason: "`skip` on `${f.name}` cannot be combined with `rename`, `alias` or `omit_none`",
                 }
             }
-        }
-
-        if has_nested_option(s, f.ty, 0) {
-            fail std.meta.Refused {
-                field: f.name.clone(),
-                reason: "`Option<Option<T>>` is ambiguous on the wire. Use one `Option` or write the impl by hand",
+            if !defaulted {
+                fail std.meta.Refused {
+                    field: f.name.clone(),
+                    reason: "skipped field `${f.name}` needs a replacement value. Declare a default, as in `${f.name}: T = value`",
+                }
+            }
+        } else {
+            if omit_none && !optional {
+                fail std.meta.Refused { field: f.name.clone(), reason: "`omit_none` on `${f.name}` needs an `Option` field" }
+            }
+            // A missing key would read as the default, so an omitted `None` could come back as a value.
+            if omit_none && defaulted {
+                fail std.meta.Refused {
+                    field: f.name.clone(),
+                    reason: "`omit_none` on `${f.name}` cannot be combined with a default. A missing key already reads as `None`",
+                }
+            }
+            if alias == wire_name {
+                fail std.meta.Refused { field: f.name.clone(), reason: "alias of `${f.name}` repeats its external name `$alias`" }
+            }
+            for other in out {
+                if other.skip { continue }
+                for name in [wire_name.clone(), alias.clone()] {
+                    if name != "" && (name == other.wire_name || name == other.alias) {
+                        fail std.meta.Refused {
+                            field: f.name.clone(),
+                            reason: "fields `${other.name}` and `${f.name}` use the external name `$name`",
+                        }
+                    }
+                }
+            }
+            if has_nested_option(s, f.ty, 0) {
+                fail std.meta.Refused {
+                    field: f.name.clone(),
+                    reason: "`Option<Option<T>>` is ambiguous on the wire. Use one `Option` or write the impl by hand",
+                }
             }
         }
         out.push(FieldDescriptor {
             name: f.name.clone(),
             wire_name,
             ty: f.ty,
-            optional: std.meta.is_instance(s, f.ty, "std.Option", 1),
+            optional,
+            alias,
+            skip,
+            omit_none,
+            defaulted,
         })
     }
     out

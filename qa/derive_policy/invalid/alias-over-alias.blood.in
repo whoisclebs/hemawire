@@ -1,0 +1,4 @@
+    @hemawire.Model(alias: "old")
+    pub first: u64
+    @hemawire.Model(alias: "old")
+    pub second: u64

@@ -1,0 +1,2 @@
+    @hemawire.Model(skip: true, alias: "old")
+    pub secret: str = ""

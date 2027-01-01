@@ -5,8 +5,9 @@ namespace hemawire
 /// `@derive(hemawire.Model)` writes both functions for a struct with named fields. Other shapes
 /// implement them by hand.
 @deriver(hemawire.derive, attrs: hemawire.Attrs,
-    uses: [hemawire.required, hemawire.optional, hemawire.or_default, hemawire.deny_unknown,
-        hemawire.object, hemawire.Context.field])
+    uses: [hemawire.required, hemawire.optional, hemawire.required_aliased, hemawire.optional_aliased,
+        hemawire.present, hemawire.deny_unknown, hemawire.object, hemawire.object_omitting,
+        hemawire.Context.field, std.Option])
 pub trait Model {
     fn to_value(x: Self, ctx: Context) -> std.json.Value from {} fails { Error }
     fn from_value(value: std.json.Value, ctx: Context) -> Self from {} fails { Error }
@@ -97,13 +98,14 @@ pub fn or_default<T: Model>(value: std.json.Value, name: str, move fallback: T, 
     from_value<T>(node, ctx.field(name))?
 }
 
-/// Refuse the first member that is not in `names`, unless the context ignores unknown fields.
-/// A manual projection that does not call this keeps ignoring extra members.
+/// Refuse a value that is not an object, then the first member that is not in `names`, unless
+/// the context ignores unknown fields. A manual projection that does not call this keeps
+/// ignoring extra members.
 pub fn deny_unknown(value: std.json.Value, names: Vec<str>, ctx: Context) fails { Error } {
-    if ctx.unknown == .Ignore { return }
     let .Object { keys, .. } = value else {
         fail Error { kind: .Type, context: ctx.clone(), expected: "object", found: type_name(value) }
     }
+    if ctx.unknown == .Ignore { return }
     for i in 0..keys.len() {
         if !names.contains(keys[i]) {
             fail Error { kind: .Unknown, context: ctx.field(keys[i]), expected: "a declared field", found: "unknown field" }
