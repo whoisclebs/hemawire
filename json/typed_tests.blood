@@ -1,0 +1,132 @@
+namespace hemawire_json
+
+// Written by hand until derivation is available (D2).
+
+@derive(Eq, Show)
+struct TypedOrder {
+    id: u64
+    customer: str
+    total_cents: u64
+}
+
+impl hemawire.Model for TypedOrder {
+    fn to_value(x: Self, ctx: hemawire.Context) -> std.json.Value fails { hemawire.Error } {
+        hemawire.object(["id", "customer", "total_cents"], [
+            hemawire.to_value(x.id, ctx.field("id"))?,
+            hemawire.to_value(x.customer.clone(), ctx.field("customer"))?,
+            hemawire.to_value(x.total_cents, ctx.field("total_cents"))?,
+        ])
+    }
+
+    fn from_value(value: std.json.Value, ctx: hemawire.Context) -> TypedOrder fails { hemawire.Error } {
+        hemawire.deny_unknown(value, ["id", "customer", "total_cents"], ctx)?
+        TypedOrder {
+            id: hemawire.required(value, "id", ctx)?,
+            customer: hemawire.required(value, "customer", ctx)?,
+            total_cents: hemawire.required(value, "total_cents", ctx)?,
+        }
+    }
+}
+
+/// Reads one member and never calls `deny_unknown`.
+@derive(Eq, Show)
+struct TypedReference {
+    id: u64
+}
+
+impl hemawire.Model for TypedReference {
+    fn to_value(x: Self, ctx: hemawire.Context) -> std.json.Value fails { hemawire.Error } {
+        hemawire.object(["id"], [hemawire.to_value(x.id, ctx.field("id"))?])
+    }
+
+    fn from_value(value: std.json.Value, ctx: hemawire.Context) -> TypedReference fails { hemawire.Error } {
+        TypedReference { id: hemawire.required(value, "id", ctx)? }
+    }
+}
+
+priv fn typed_input() -> str {
+    r#"[{"id":9007199254740993,"customer":"Ana, Silva","total_cents":1990},{"id":18446744073709551615,"customer":"João","total_cents":0}]"#
+}
+
+priv fn typed_error(input: str, options: DecodeOptions) -> Option<hemawire.Error> {
+    let result = try decode<Vec<TypedOrder>>(input, options)
+    if result is .Err(err) { return .Some(err.clone()) }
+    .None
+}
+
+priv fn reference_error(input: str, options: DecodeOptions) -> Option<hemawire.Error> {
+    let result = try decode<TypedReference>(input, options)
+    if result is .Err(err) { return .Some(err.clone()) }
+    .None
+}
+
+test "a list of orders is read, written and read again without losing a digit" {
+    let orders = decode<Vec<TypedOrder>>(typed_input())?
+    assert orders.len() == 2
+    assert orders[0] == TypedOrder { id: 9007199254740993, customer: "Ana, Silva", total_cents: 1990 }
+    assert orders[1] == TypedOrder { id: 18446744073709551615, customer: "João", total_cents: 0 }
+    let written = encode(orders.clone())?
+    assert written == typed_input()
+    assert decode<Vec<TypedOrder>>(written)? == orders
+}
+
+test "a repeated key is refused before a lookup can discard it" {
+    let twice = r#"[{"id":1,"customer":"x","total_cents":0},{"id":42,"id":43,"customer":"x","total_cents":0}]"#
+    for unknown in [hemawire.UnknownFields.Reject, hemawire.UnknownFields.Ignore] {
+        let .Some(err) = typed_error(twice, .{ unknown }) else { assert false; return }
+        assert err.kind == .DuplicateKey && err.context.format == .Json
+        assert err.context.path() == "$$[1].id"
+    }
+    // The second occurrence sits inside a member the model never looks at.
+    let .Some(hidden) = reference_error(r#"{"id":1,"extra":{"a":1,"a":2}}"#, .{}) else { assert false; return }
+    assert hidden.kind == .DuplicateKey && hidden.context.path() == "$$.extra.a"
+}
+
+test "an unknown field follows the option of each call" {
+    let extra = r#"[{"id":1,"customer":"x","total_cents":0,"coupon":"A"}]"#
+    let .Some(err) = typed_error(extra, .{}) else { assert false; return }
+    assert err.kind == .Unknown && err.context.path() == "$$[0].coupon"
+    let orders = decode<Vec<TypedOrder>>(extra, .{ unknown: .Ignore })?
+    assert orders[0].id == 1
+    // A projection that does not ask for the check keeps ignoring extra members.
+    assert decode<TypedReference>(r#"{"id":7,"coupon":"A"}"#)? == TypedReference { id: 7 }
+}
+
+test "type, range and missing errors name the field" {
+    let .Some(wrong) = typed_error(r#"[{"id":1,"customer":"x","total_cents":0},{"id":2,"customer":"x","total_cents":"abc"}]"#, .{}) else { assert false; return }
+    assert wrong.kind == .Type && wrong.context.format == .Json
+    assert wrong.context.path() == "$$[1].total_cents"
+    assert wrong.expected == "u64" && wrong.found == "str"
+
+    let .Some(wide) = typed_error(r#"[{"id":18446744073709551616,"customer":"x","total_cents":0}]"#, .{}) else { assert false; return }
+    assert wide.kind == .Range && wide.context.path() == "$$[0].id"
+
+    let .Some(missing) = typed_error(r#"[{"id":1,"total_cents":0}]"#, .{}) else { assert false; return }
+    assert missing.kind == .Missing && missing.context.path() == "$$[0].customer"
+
+    let .Some(root) = typed_error("{}", .{}) else { assert false; return }
+    assert root.kind == .Type && root.context.path() == "$$"
+}
+
+test "syntax and limit errors reach the typed caller" {
+    let .Some(cut) = typed_error("[", .{}) else { assert false; return }
+    assert cut.kind == .Syntax && cut.context.position is .Some(_)
+
+    let .Some(large) = typed_error(typed_input(), .{ limits: .{ max_bytes: 10 } }) else { assert false; return }
+    assert large.kind == .Limit
+
+    // `std.Map` has no limit of its own, so the adapter bounds it.
+    let narrow = try decode<std.Map<str, u64>>(r#"{"a":1,"b":2}"#, .{ limits: .{ max_members: 1 } })
+    let .Err(err) = narrow else { assert false; return }
+    assert err.kind == .Limit
+
+    let result = try encode(TypedOrder { id: 1, customer: "x", total_cents: 0 }, .{ limits: .{ max_depth: 0 } })
+    let .Err(deep) = result else { assert false; return }
+    assert deep.kind == .Limit && deep.context.format == .Json
+}
+
+test "a non-finite number is not written as null" {
+    let result = try encode<f64>(std.f64.INFINITY)
+    let .Err(err) = result else { assert false; return }
+    assert err.kind == .Range && err.context.format == .Json
+}
