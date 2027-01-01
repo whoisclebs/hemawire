@@ -1,0 +1,8 @@
+// An application that consumes HemaWire. It declares the core and both adapters by name,
+// as a project outside this repository does (with a `.Git` source on each).
+Package {
+    name: "orders_demo"
+    entry: "orders_demo.main"
+    caps: [.Stdio]
+    deps: [Dep { name: "hemawire" }, Dep { name: "hemawire_json" }, Dep { name: "hemawire_toon" }]
+}
