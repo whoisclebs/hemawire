@@ -1,0 +1,28 @@
+{
+  "source": {
+    "repository": "self-test",
+    "revision": "local"
+  },
+  "cases": [
+    {
+      "id": "test_parsing/i_number_huge.json",
+      "expect": "implementation-defined",
+      "sha256": "c5707d15ca6a3c3525065f0231d1ab93488a072ee144d44873e95fad011418d9"
+    },
+    {
+      "id": "test_parsing/n_array_trailing_comma.json",
+      "expect": "reject",
+      "sha256": "886ad6246ed150b2930495926ba07d579307bc7fecaf4b391650dca8bae7bc66"
+    },
+    {
+      "id": "test_parsing/n_string_invalid_utf8.json",
+      "expect": "reject",
+      "sha256": "d7e1fd6f762f8c56a677954609ede1f15b518a9dd565a719f7841ed6b3e3836a"
+    },
+    {
+      "id": "test_parsing/y_number_wide.json",
+      "expect": "accept",
+      "sha256": "ee825a6b803b8c559f4ee311b23736dbc4b315351ce4b34ff75df0228b589b44"
+    }
+  ]
+}

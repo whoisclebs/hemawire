@@ -1,0 +1,74 @@
+namespace hemawire
+
+/// One field of a derived struct, as the generator needs it.
+pub struct FieldDescriptor {
+    /// The declared name, used to read and build the struct.
+    pub name: str
+    /// The external name: `rename` when written, the declared name otherwise.
+    pub wire_name: str
+    pub ty: std.meta.Ty
+    /// Whether the type is `Option<T>`.
+    pub optional: bool
+}
+
+/// Read the derive target into descriptors, in declaration order. Every refusal happens here,
+/// so a deriver that calls this first never emits code for an invalid schema.
+///
+/// The field attributes of the derived trait must be `hemawire.Attrs`.
+pub fn describe_fields(s: std.meta.Schema) -> Vec<FieldDescriptor> fails { std.meta.Refused } {
+    let trait_path = std.meta.def_info(s, s.trait_def).path
+    std.meta.check_target_non_generic(s, trait_path)?
+    let .Struct { fields, .. } = std.meta.def_info(s, s.target).shape else {
+        fail std.meta.Refused { field: "", reason: "`$trait_path` supports only structs with named fields" }
+    }
+
+    let out: Vec<FieldDescriptor> = []
+    for f in fields {
+        let wire_name = std.meta.attr_str(f.attrs, "rename", f.name)?
+        if wire_name == "" {
+            fail std.meta.Refused { field: f.name.clone(), reason: "rename must not be empty" }
+        }
+        for other in out {
+            if other.wire_name == wire_name {
+                fail std.meta.Refused {
+                    field: f.name.clone(),
+                    reason: "fields `${other.name}` and `${f.name}` use the external name `$wire_name`",
+                }
+            }
+        }
+
+        if has_nested_option(s, f.ty, 0) {
+            fail std.meta.Refused {
+                field: f.name.clone(),
+                reason: "`Option<Option<T>>` is ambiguous on the wire. Use one `Option` or write the impl by hand",
+            }
+        }
+        out.push(FieldDescriptor {
+            name: f.name.clone(),
+            wire_name,
+            ty: f.ty,
+            optional: std.meta.is_instance(s, f.ty, "std.Option", 1),
+        })
+    }
+    out
+}
+
+/// Look for `Option<Option<..>>` in a type and in its type arguments, as in `Vec<..>`.
+priv fn has_nested_option(s: std.meta.Schema, ty: std.meta.Ty, depth: u64) -> bool {
+    if depth > 64 { return false }
+    if std.meta.instance_item(s, ty, "std.Option") is .Some(inner) {
+        if std.meta.is_instance(s, inner, "std.Option", 1) { return true }
+    }
+    let .Named { def, args } = std.meta.ty_node(s, ty) else { return false }
+    for arg in args {
+        if has_nested_option(s, arg, depth + 1) { return true }
+    }
+    // A materialized instance keeps its arguments on the definition.
+    let info = std.meta.def_info(s, def)
+    if info.generic_path != "" {
+        for arg in info.type_args {
+            if has_nested_option(s, arg, depth + 1) { return true }
+        }
+    }
+    false
+}

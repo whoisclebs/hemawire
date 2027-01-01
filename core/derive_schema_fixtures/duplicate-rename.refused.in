@@ -1,0 +1,9 @@
+namespace schema_consumer
+
+@derive(schema_probe.Probe)
+pub struct Invalid {
+    @schema_probe.Probe(rename: "id")
+    pub first: u64
+    @schema_probe.Probe(rename: "id")
+    pub second: u64
+}

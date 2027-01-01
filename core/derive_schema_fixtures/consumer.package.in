@@ -1,0 +1,8 @@
+Package {
+    name: "schema_consumer"
+    caps: []
+    deps: [
+        Dep { name: "hemawire", source: .Path { path: "../core" } },
+        Dep { name: "schema_probe", source: .Path { path: "../probe" } },
+    ]
+}

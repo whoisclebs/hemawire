@@ -17,3 +17,15 @@ test "children retain format but never report a parent's coordinates" {
     assert root.field("id").format == .Toon
     assert root.position == .Some(Position { line: 1, column: 1 })
 }
+
+test "a literal dot in a key differs from nesting, also inside a list" {
+    let root = Context {}.field("items").index(3)
+    assert root.field("a.b").path() == r#"$.items[3]["a.b"]"#
+    assert root.field("a").field("b").path() == "$$.items[3].a.b"
+}
+
+test "children and positioned contexts keep the unknown field policy" {
+    let root = Context { unknown: .Ignore }
+    assert root.field("a").index(0).unknown == .Ignore
+    assert root.at(1, 1).unknown == .Ignore
+}
