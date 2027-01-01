@@ -78,7 +78,7 @@ Same command on `1a08fbd`, before the performance change (#115, merged as `0074b
 
 - The 15 checks and the conformance counts are the same.
 - Workspace tests went from 204 to 227. No line of an existing test or expected output was removed or changed;
-  `ci/consumer.sh` was rewritten for the new README.
+  `ci/consumer.sh` changed with the new README and now also checks the translated ones.
 
 ## Platforms
 
