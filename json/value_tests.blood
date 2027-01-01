@@ -1,0 +1,114 @@
+namespace hemawire_json
+
+fn read_error(input: str, limits: hemawire.Limits) -> Option<hemawire.Error> {
+    let result = try decode_value(input, .{ limits })
+    if result is .Err(err) { return .Some(err.clone()) }
+    .None
+}
+
+fn write_error(value: std.json.Value, limits: hemawire.Limits) -> Option<hemawire.Error> {
+    let result = try encode_value(value, .{ limits })
+    if result is .Err(err) { return .Some(err.clone()) }
+    .None
+}
+
+fn nest(open: str, middle: str, close: str, count: u64) -> str {
+    let out = ""
+    for _ in 0..count { out.push(open) }
+    out.push(middle)
+    for _ in 0..count { out.push(close) }
+    out
+}
+
+test "every root kind, Unicode and 64-bit tokens match std.json and round trip" {
+    let cases: [str; 20] = [
+        "null", "true", "false", "0", "-0", "1.10", "1e400", "9007199254740993", "18446744073709551615",
+        "-9223372036854775808", "123456789012345678901234567890", r#""""#, r#""héllo 😀 漢""#,
+        r#""a\"b\\c\nd\u0000""#, "[]", "{}", "[1,[2,{}],null]", r#"{"z":1,"a":{"é":"ü","":0},"m":[]}"#,
+        r#"{"id":18446744073709551615,"items":[9007199254740993,1.10]}"#, r#"{"a.b":{"k2":false}}"#,
+    ]
+    for text in cases {
+        let value = decode_value(text)?
+        assert value == std.json.Value.parse(text)?
+        let written = encode_value(value)?
+        assert written == text
+        assert written == value.encode()
+        assert decode_value(written)? == value
+    }
+}
+
+test "whitespace and escapes are normalised as std.json does" {
+    let input = " {\r\n\t\"a\" : [ \"\\u0041\\ud83d\\ude00\\/\" , 1 ] } \n"
+    let value = decode_value(input)?
+    assert value == std.json.Value.parse(input)?
+    assert encode_value(value)? == r#"{"a":["A😀/",1]}"#
+}
+
+test "repeated keys survive a read and are refused by a write" {
+    let value = decode_value(r#"{"id":42,"id":43}"#)?
+    assert value.encode() == r#"{"id":42,"id":43}"#
+    let .Some(err) = write_error(value, .{}) else { assert false; return }
+    assert err.kind == .DuplicateKey && err.context.path() == "$$.id"
+}
+
+test "only one complete document is accepted" {
+    let cases: [str; 12] = ["", "  ", "42 x", "{} {}", "1,", "[1,]", "{\"a\":1,}", "01", "NaN", "\u{feff}1", "[1", "/**/1"]
+    for text in cases {
+        let .Some(err) = read_error(text, .{}) else { assert false; return }
+        assert err.kind == .Syntax && err.context.format == .Json
+        assert err.context.position is .Some(_)
+    }
+    let .Some(trailing) = read_error("42\n  true", .{}) else { assert false; return }
+    assert trailing.context.position == .Some(hemawire.Position { line: 2, column: 3 })
+    assert trailing.expected == "the end of the input" && trailing.found == "true"
+}
+
+test "lone surrogates and invalid UTF-8 are refused" {
+    for text in [r#""\ud800""#, r#"{"\udc00":1}"#, r#"["\ud800x"]"#] {
+        let .Some(err) = read_error(text, .{}) else { assert false; return }
+        assert err.kind == .Syntax && err.expected == "a valid string"
+    }
+    let stray: [u8; 3] = [34u8, 255u8, 34u8]
+    let result = try decode_value_bytes(stray)
+    let .Err(err) = result else { assert false; return }
+    assert err.kind == .Syntax && err.context.format == .Json
+}
+
+test "read limits: bytes, depth and members" {
+    assert read_error("[1,2]", .{ max_bytes: 5 }) == .None
+    let .Some(large) = read_error("[1,2]", .{ max_bytes: 4 }) else { assert false; return }
+    assert large.kind == .Limit && large.context.position == .None
+
+    assert read_error(nest("[", "", "]", 128), .{}) == .None
+    let .Some(deep) = read_error(nest("[", "", "]", 129), .{}) else { assert false; return }
+    assert deep.kind == .Limit && deep.context.position == .Some(hemawire.Position { line: 1, column: 129 })
+    assert read_error("1", .{ max_depth: 0 }) == .None
+    let .Some(flat) = read_error("[]", .{ max_depth: 0 }) else { assert false; return }
+    assert flat.kind == .Limit
+    let .Some(setting) = read_error("1", .{ max_depth: 129 }) else { assert false; return }
+    assert setting.kind == .Limit
+
+    let nested = r#"{"o":[{"a":1,"b":2}]}"#
+    assert read_error(nested, .{ max_members: 2 }) == .None
+    let .Some(wide) = read_error(nested, .{ max_members: 1 }) else { assert false; return }
+    assert wide.kind == .Limit && wide.context.path() == "$$.o[0]"
+}
+
+test "a malformed number is refused before the writer emits null" {
+    let cases: [str; 10] = ["", "01", "+1", "NaN", "Infinity", "1.", " 1", "1 ", "abc", "1,\"admin\":true"]
+    for text in cases {
+        let bad: std.json.Value = .Number { value: std.json.Number { text: text.clone() } }
+        let items = std.buf.new<std.json.Value>()
+        items.push(bad)
+        let value: std.json.Value = .List { items }
+        let .Some(err) = write_error(value, .{}) else { assert false; return }
+        assert err.kind == .Syntax && err.context.format == .Json && err.context.path() == "$$[0]"
+    }
+}
+
+test "write limits apply and max_bytes does not" {
+    let value = decode_value("[[1]]")?
+    assert write_error(value, .{ max_bytes: 0 }) == .None
+    let .Some(deep) = write_error(value, .{ max_depth: 1 }) else { assert false; return }
+    assert deep.kind == .Limit && deep.context.path() == "$$[0]"
+}
