@@ -1,7 +1,7 @@
 # Independent reproduction of the release candidate (Q5)
 
 - Commit: `0074bf9b721088fe22be5baae6420eca739eeba3faff73534063bc6cfeeeb0cd`, tree `0cf08b2e4ccf52e3f5a4947cd14b9666888eae934012c0a0f5f8cf99a34d08ce`
-- Verdict: reproduced, no blocker found
+- Verdict: **final**, reproduced, no blocker found. The review of #115 ended with no change to library code.
 - Platform: Ubuntu 24.04.5 LTS, kernel 6.18.44-fc-v5796, x64, 4 CPUs
 - Blood 0.0.30; Ubuntu clang version 18.1.3 (1ubuntu1); Ubuntu LLD 18.1.3; Node v22.24.0; git version 2.43.0
 - Compiler archive checksum file: 634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab  blood-0.0.30-linux-x86_64.tar.gz
@@ -85,3 +85,12 @@ Same command on `1a08fbd`, before the performance change (#115, merged as `0074b
 Only Linux x86-64 was reproduced here. In CI for `0074bf9`, Linux arm64 passed. The macOS job never got a runner
 (GitHub: "The job was not acquired by Runner of type hosted"), so that run shows as failed. macOS passed on
 `db63bf1`, the last commit of #115, which has the same tree.
+
+## Known limits found or confirmed here
+
+- A derived struct with many fields does not compile: the deriver exceeds its step budget
+  (`step_budget_exceeded`). In a struct of `u64` fields, 170 compile and 176 do not, on `1a08fbd` and on
+  `0074bf9` alike, so #115 did not cause it.
+- `0074bf9` did not get a macOS runner in CI (see Platforms).
+- For the added TOON cases, the crash check reads `qa/differential/compare.mjs` (only exit 3 counts as an error)
+  rather than running each case against a crashing adapter.
