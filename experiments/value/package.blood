@@ -1,0 +1,12 @@
+// Experiment only: not a workspace member. `core` is fetched at a pinned commit,
+// because a path dependency would require editing the root workspace.
+Package {
+    name: "value_experiment"
+    entry: "value_experiment.main"
+    caps: [.Stdio]
+    deps: [Dep {
+        name: "hemawire"
+        source: .Git { url: "https://github.com/whoisclebs/hemawire.git", rev: "5cc3dc9230cc75f61f7120a73ca17159009bb86343a1b98617471d9783b6be4a", path: "core" }
+        caps: []
+    }]
+}

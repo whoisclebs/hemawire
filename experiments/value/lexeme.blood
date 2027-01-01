@@ -1,0 +1,24 @@
+namespace value_experiment
+
+/// The encapsulated alternative to `std.json.Number`: the token can only be set through a
+/// checked constructor. Fields marked `priv` are read-only to their own package.
+@derive(Eq, Show)
+pub struct Lexeme {
+    priv token: std.json.Number
+}
+
+/// Accepts exactly one RFC 8259 number, with no surrounding whitespace.
+pub fn checked_number(text: str) -> Option<std.json.Number> {
+    let token = std.json.Number { text: text.clone() }
+    let parsed: Option<std.json.Number> = try std.json.decode<std.json.Number>(text)
+    if parsed == .Some(token.clone()) { .Some(token) } else { .None }
+}
+
+pub fn Lexeme.new(text: str) -> Option<Lexeme> {
+    let .Some(token) = checked_number(text) else { return .None }
+    .Some(Lexeme { token })
+}
+
+pub fn Lexeme.text(n: Lexeme) -> str { n.token.text.clone() }
+
+pub fn Lexeme.to_value(n: Lexeme) -> std.json.Value { .Number(n.token.clone()) }
