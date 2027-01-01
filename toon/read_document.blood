@@ -20,10 +20,11 @@ struct Reader {
     path_bytes: u64
 }
 
-/// The members of one object, in the order of their first appearance.
+/// The members of one object, in the order of their first appearance. They are held in the `std.buf` storage of the
+/// node, and a finished value is moved up the tree: copying it at each level would cost size times depth.
 struct Members {
-    keys: Vec<str>
-    values: Vec<std.json.Value>
+    keys: buf<str>
+    values: buf<std.json.Value>
     slots: std.Map<str, u64>
 }
 
@@ -33,8 +34,8 @@ priv fn path_budget() -> u64 { 67_108_864 }
 
 /// Reads one document from bytes, which must be UTF-8.
 pub fn decode_value_bytes(input: [u8], options: DecodeOptions = DecodeOptions {}) -> std.json.Value from {} fails { hemawire.Error } {
-    let document = read_located(input, options)?
-    document.value.clone()
+    let Located { value, .. } = read_located(input, options)?
+    value
 }
 
 /// `decode_value_bytes` for text. Numbers keep the digits of the source, and members keep its order.
@@ -56,7 +57,7 @@ fn read_located(input: [u8], options: DecodeOptions) -> Located fails { hemawire
         path_bytes: 0,
     }
     let value = read_root(mut reader)?
-    Located { value, positions: reader.positions.clone() }
+    Located { value, positions: std.mem.replace(mut reader.positions, std.Map.new<str, hemawire.Position>()) }
 }
 
 /// An error at the container being read, followed by `tail`.
@@ -157,7 +158,7 @@ fn check_count(reader: Reader, header: Header, line: Line, found: u64, unit: str
 }
 
 fn new_members() -> Members {
-    Members { keys: [], values: [], slots: std.Map.new<str, u64>() }
+    Members { keys: std.buf.new<str>(), values: std.buf.new<std.json.Value>(), slots: std.Map.new<str, u64>() }
 }
 
 fn slot_of(slots: std.Map<str, u64>, key: str) -> Option<u64> {
@@ -165,14 +166,14 @@ fn slot_of(slots: std.Map<str, u64>, key: str) -> Option<u64> {
 }
 
 /// A repeated key fails in strict mode. Otherwise the last value wins in the place of the first (section 14.4).
-fn add_member(mut members: Members, reader: Reader, key: str, value: std.json.Value, line: u64, column: u64)
+fn add_member(mut members: Members, reader: Reader, key: str, move value: std.json.Value, line: u64, column: u64)
     fails { hemawire.Error } {
     let known: Option<u64> = slot_of(members.slots, key)
     if known is .Some(slot) {
         if reader.strict {
             fail reader_error(reader, .DuplicateKey, [.Field(key.clone())], line, column, "one field", "duplicate")
         }
-        members.values[slot] = value.clone()
+        members.values[slot] = move value
         return
     }
     if members.keys.len() >= reader.limits.max_members {
@@ -181,18 +182,16 @@ fn add_member(mut members: Members, reader: Reader, key: str, value: std.json.Va
     }
     members.slots.insert(key.clone(), members.keys.len())
     members.keys.push(key.clone())
-    members.values.push(value.clone())
+    members.values.push(move value)
 }
 
-/// The node holds `std.buf` storage, which is not `std.Vec`.
-fn object_node(keys: Vec<str>, values: Vec<std.json.Value>) -> std.json.Value {
-    let names = std.buf.new<str>()
-    let nodes = std.buf.new<std.json.Value>()
-    for i in 0..keys.len() {
-        names.push(keys[i].clone())
-        nodes.push(values[i].clone())
-    }
-    .Object { keys: names, values: nodes }
+fn object_node(move members: Members) -> std.json.Value {
+    let Members { keys, values, .. } = move members
+    .Object { keys, values }
+}
+
+fn empty_object() -> std.json.Value {
+    object_node(new_members())
 }
 
 fn empty_list() -> std.json.Value {
@@ -204,7 +203,7 @@ fn read_root(mut reader: Reader) -> std.json.Value fails { hemawire.Error } {
     let first = next_line(reader)
     if first == reader.lines.len() {
         check_nesting(reader, 0, 1, 1)?
-        return object_node([], [])
+        return empty_object()
     }
     let line = reader.lines[first].clone()
     if line.depth > 0 {
@@ -266,7 +265,7 @@ fn read_object(mut reader: Reader, depth: u64, nesting: u64, path: Option<str>, 
     check_nesting(reader, nesting, line, column)?
     let members = new_members()
     read_members(mut reader, mut members, depth, path, nesting)?
-    object_node(members.keys, members.values)
+    object_node(move members)
 }
 
 /// The fields at `depth`, up to the first shallower line.
@@ -298,7 +297,7 @@ priv fn read_array_field(mut reader: Reader, mut members: Members, line: Line, p
     reader.segments.push(.Field(name.clone()))
     let value = read_array(mut reader, header, line, below, nesting + 1)?
     close_scope(mut reader)
-    add_member(mut members, reader, name, value, line.number, key.column)?
+    add_member(mut members, reader, name, move value, line.number, key.column)?
 }
 
 /// One `key: value`, `key:` or header line, with the lines of its scope.
@@ -327,7 +326,7 @@ fn read_field(mut reader: Reader, mut members: Members, line: Line, path: Option
     } else {
         value_at(reader, rest, line.number, [.Field(name.clone())])?
     }
-    add_member(mut members, reader, name, value, line.number, key.column)?
+    add_member(mut members, reader, name, move value, line.number, key.column)?
 }
 
 /// The content depth of the scope that a line at `depth` opens. A deeper first line is a depth jump, which only the
