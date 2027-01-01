@@ -13,7 +13,7 @@ pub fn decode<T: hemawire.Model>(input: str, options: DecodeOptions = DecodeOpti
     let bytes: [u8] = input
     let document = read_located(bytes, options)?
     let ctx = hemawire.Context { format: .Toon, unknown: options.unknown }
-    let read: std.Result<T, hemawire.Error> = try hemawire.from_value<T>(document.value.clone(), ctx)
+    let read: std.Result<T, hemawire.Error> = try hemawire.from_value<T>(document.value, ctx)
     match read {
         .Ok(model) => model,
         .Err(error) => fail error.locate(document.positions),

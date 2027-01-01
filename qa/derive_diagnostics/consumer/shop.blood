@@ -1,0 +1,42 @@
+namespace diagnostics_consumer
+
+@derive(hemawire.Model, Eq, Show)
+pub enum Status {
+    Open,
+    @hemawire.Model(rename: "paid-in-full", alias: "paid")
+    Paid,
+    Cancelled,
+}
+
+/// A single variant: the generated match has only its wildcard arm.
+@derive(hemawire.Model, Eq, Show)
+pub enum Channel { Web }
+
+@derive(hemawire.Model)
+pub struct Item {
+    @hemawire.Model(rename: "skuCode")
+    pub sku: str
+    pub qty: u64
+}
+
+@derive(hemawire.Model)
+pub struct Customer {
+    @hemawire.Model(rename: "fullName")
+    pub name: str
+    pub channel: Channel = .Web
+}
+
+@derive(hemawire.Model)
+pub struct Order {
+    @hemawire.Model(rename: "orderId")
+    pub id: u64
+    pub status: Status
+    @hemawire.Model(rename: "buyer")
+    pub customer: Customer
+    @hemawire.Model(rename: "lines")
+    pub items: Vec<Item>
+    pub stock: std.Map<str, u64>
+    pub history: Vec<Status>
+    pub by_status: std.Map<str, Status>
+    pub previous: Option<Status>
+}

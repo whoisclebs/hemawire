@@ -1,0 +1,2 @@
+@derive(hemawire.Model)
+pub enum Invalid {}

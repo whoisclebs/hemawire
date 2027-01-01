@@ -1,0 +1,15 @@
+namespace shop
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, hemawire.Error } {
+    let toon = "[1]{id,customer,total_cents}:\n  9007199254740993,\"Ana, Silva\",1990"
+    let orders = hemawire_toon.decode<Vec<Order>>(toon)?
+    let written = hemawire_toon.encode<Vec<Order>>(orders)?
+    std.sys.Stdio.write_out("$written\n")?
+
+    let wrong = "[1]{id,customer,total_cents}:\n  42,João,abc"
+    let read: std.Result<Vec<Order>, hemawire.Error> = try hemawire_toon.decode<Vec<Order>>(wrong)
+    match read {
+        .Ok(_) => std.sys.Stdio.write_out("accepted\n")?,
+        .Err(error) => std.sys.Stdio.write_out("${error.report()}\n")?,
+    }
+}

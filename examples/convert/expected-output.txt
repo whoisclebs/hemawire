@@ -1,0 +1,12 @@
+JSON
+{"store":"Recife","orders":[{"id":9007199254740993,"total":1.50},{"total":2,"id":42}]}
+JSON -> TOON
+store: Recife
+orders[2]{id,total}:
+  9007199254740993,1.5
+  42,2
+TOON -> JSON
+{"store":"Recife","orders":[{"id":9007199254740993,"total":1.5},{"id":42,"total":2}]}
+same bytes: false
+same value: true
+repeated key: json: DuplicateKey at $.total: expected one field, found duplicate

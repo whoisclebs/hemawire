@@ -1,0 +1,97 @@
+/// Deterministic generators. The same seed always gives the same document, so a failure names its case.
+namespace read_properties
+
+/// SplitMix64, kept here so that a Blood upgrade cannot change the cases.
+pub struct Rng { state: u64 }
+
+@overflow(wrap)
+pub fn Rng.next(mut r: Rng) -> u64 {
+    r.state = r.state + 0x9E3779B97F4A7C15u64
+    let z = r.state
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9u64
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBu64
+    z ^ (z >> 31)
+}
+
+/// A value below `n`.
+pub fn Rng.below(mut r: Rng, n: u64) -> u64 { r.next() % n }
+
+pub fn repeat(unit: str, times: u64) -> str {
+    let out = ""
+    for _ in 0..times { out.push(unit) }
+    out
+}
+
+/// A key or a cell of one to three bytes per character, so that byte columns and character counts differ.
+pub fn word(mut r: Rng) -> str {
+    let parts = ["a", "bc", "id", "é", "çã", "東", "_x", "k9"]
+    let out = ""
+    for _ in 0..(1 + r.below(3)) { out.push(parts[r.below(parts.len())]) }
+    out
+}
+
+/// Text that the reader must take, before it is damaged.
+pub fn sample(mut r: Rng) -> str {
+    let samples = [
+        "a: 1\nb:\n  c: \"x,y\"\n  d[3]: 1,2,3",
+        "[2]{id,name,tags{a,b}}:\n  1,\"Ana\",2,3\n  4,,5,6",
+        "items[3]:\n  - 1\n  - a: 1\n    b[2|]: 2|3\n  - [2]:\n    - x\n    - []",
+        "users[2:]{age,city}:\n  ana: 30,Natal\n  \"b o\": 41,",
+        "# comment\nm[2\t]{x\ty}:\n  1\t2\n  3\t4\nn: null",
+        "a:\n  b:\n    c:\n      d:\n        e[1]{f}:\n          true",
+    ]
+    samples[r.below(samples.len())].clone()
+}
+
+/// Cuts, repeats and overwrites bytes. The result need not be UTF-8.
+pub fn damage(mut r: Rng, input: str) -> Vec<u8> {
+    let source: [u8] = input
+    let bytes: Vec<u8> = []
+    for i in 0..source.len() { bytes.push(source[i]) }
+    let marks: [u8] = "[]{}:,|\"\\ -\t\n\r#0123456789a.e+"
+    for _ in 0..(1 + r.below(8)) {
+        let out: Vec<u8> = []
+        let at = r.below(bytes.len() + 1)
+        let kind = r.below(5)
+        for i in 0..at { out.push(bytes[i]) }
+        let rest = at
+        if kind == 0 {
+            out.push(marks[r.below(marks.len())])
+        } else if kind == 1 {
+            out.push(r.below(256).to_u8())
+        } else if kind == 2 {
+            if at < bytes.len() { rest = at + 1 }
+            out.push(marks[r.below(marks.len())])
+        } else if kind == 3 {
+            rest = at + r.below(bytes.len() - at + 1)
+        } else {
+            let end = at + r.below(bytes.len() - at + 1)
+            for i in at..end { out.push(bytes[i]) }
+        }
+        for i in rest..bytes.len() { out.push(bytes[i]) }
+        bytes = out
+    }
+    bytes
+}
+
+pub fn kind_name(kind: hemawire.ErrorKind) -> str {
+    match kind {
+        .Type => "Type",
+        .Range => "Range",
+        .Missing => "Missing",
+        .DuplicateKey => "DuplicateKey",
+        .Syntax => "Syntax",
+        .Unknown => "Unknown",
+        .Limit => "Limit",
+    }
+}
+
+/// A key as a diagnostic path writes it: ASCII names follow a dot, others are quoted between brackets. Written out
+/// here, so that the expected paths do not come from the code under test. The generated keys start with a letter.
+pub fn segment(name: str) -> str {
+    let bytes: [u8] = name
+    for i in 0..bytes.len() {
+        if bytes[i] >= 0x80 { return "[\"$name\"]" }
+    }
+    ".$name"
+}

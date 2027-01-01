@@ -1,0 +1,81 @@
+namespace convert_demo
+
+// Conversion goes through `std.json.Value`, the value both adapters share. No struct is declared.
+
+/// JSON in, TOON out. A JSON read keeps repeated keys, so they are refused here, before anything is
+/// converted. The error then names the format of the input.
+pub fn json_to_toon(input: str) -> str fails { hemawire.Error } {
+    let value = hemawire_json.decode_value(input)?
+    hemawire.check_tree(value, .{ format: .Json }, hemawire.Limits {})?
+    hemawire_toon.encode_value(value)?
+}
+
+/// TOON in, compact JSON out. The default strict read refuses repeated keys itself.
+pub fn toon_to_json(input: str) -> str fails { hemawire.Error } {
+    let value = hemawire_toon.decode_value(input)?
+    hemawire_json.encode_value(value)?
+}
+
+/// Whether two trees hold the same data. Numbers are compared by value, on their digits, so `1.50`,
+/// `1.5` and `15e-1` are equal. The members of an object are compared by key, in any order, because a
+/// TOON table writes every row in the order of the first one. The items of a list keep their order.
+/// An object with a repeated key is equal to nothing.
+pub fn equivalent(a: std.json.Value, b: std.json.Value) -> bool {
+    match a {
+        .Null => b is .Null,
+        .Bool(x) => match b {
+            .Bool(y) => x == y,
+            _ => false,
+        },
+        .Str(x) => match b {
+            .Str(y) => x == y,
+            _ => false,
+        },
+        .Number(x) => match b {
+            .Number(y) => same_number(x.text, y.text),
+            _ => false,
+        },
+        .List(xs) => match b {
+            .List(ys) => same_items(xs, ys),
+            _ => false,
+        },
+        .Object { keys, values } => match b {
+            .Object { keys: other_keys, values: other_values } =>
+                same_members(keys, values, other_keys, other_values),
+            _ => false,
+        },
+    }
+}
+
+/// `canonical_number` gives up on an exponent beyond one billion. Such tokens must match as written.
+priv fn same_number(a: str, b: str) -> bool {
+    match hemawire.canonical_number(a) {
+        .Some(x) => hemawire.canonical_number(b) == .Some(x),
+        .None => a == b,
+    }
+}
+
+priv fn same_items(a: buf<std.json.Value>, b: buf<std.json.Value>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if !equivalent(a[i], b[i]) { return false }
+    }
+    true
+}
+
+priv fn same_members(keys: buf<str>, values: buf<std.json.Value>, other_keys: buf<str>,
+    other_values: buf<std.json.Value>) -> bool {
+    if keys.len() != other_keys.len() { return false }
+    let slots = std.Map.new<str, u64>()
+    for i in 0..other_keys.len() {
+        slots.insert(other_keys[i].clone(), i)
+    }
+    let seen = std.Set.new<str>()
+    for i in 0..keys.len() {
+        if !seen.insert(keys[i].clone()) { return false }
+        let found: Option<u64> = try { .Some(slots.get(keys[i])?) } catch { std.NotFound { .. } => .None }
+        let .Some(slot) = found else { return false }
+        if !equivalent(values[i], other_values[slot]) { return false }
+    }
+    true
+}

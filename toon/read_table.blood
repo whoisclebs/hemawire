@@ -92,11 +92,11 @@ fn read_entries(mut reader: Reader, header: Header, fields: FieldList, line: Lin
         let next: u64 = 0
         let value = read_cells(mut reader, fields, cells, mut next, below, row, nesting + 1)?
         close_scope(mut reader)
-        add_member(mut members, reader, name, value, row.number, key.column)?
+        add_member(mut members, reader, name, move value, row.number, key.column)?
     }
     if rows > 0 { close_span(mut reader) }
     check_count(reader, header, line, rows, "entries")?
-    object_node(members.keys, members.values)
+    object_node(move members)
 }
 
 /// The path of leaf `index` inside one row.
@@ -138,8 +138,12 @@ priv fn check_width(reader: Reader, fields: FieldList, cells: Vec<Token>, row: L
 priv fn read_cells(mut reader: Reader, fields: FieldList, cells: Vec<Token>, mut next: u64, path: Option<str>,
     row: Line, nesting: u64) -> std.json.Value fails { hemawire.Error } {
     check_nesting(reader, nesting, row.number, row.column)?
-    let values: Vec<std.json.Value> = []
-    for _ in 0..fields.names.len() { values.push(.Null) }
+    let keys = std.buf.new<str>()
+    let values = std.buf.new<std.json.Value>()
+    for name in fields.names {
+        keys.push(name.clone())
+        values.push(.Null)
+    }
     for column in fields.columns {
         let slot = column.slot
         let cell = cells[next].clone()
@@ -163,5 +167,5 @@ priv fn read_cells(mut reader: Reader, fields: FieldList, cells: Vec<Token>, mut
             },
         }
     }
-    object_node(fields.names, values)
+    .Object { keys, values }
 }
