@@ -1,0 +1,10 @@
+== orders.json -> Vec<Order> -> TOON
+[2]{id,customer,total_cents}:
+  9007199254740993,"Ana, Silva",1990
+  42,João,3500
+== TOON -> Vec<Order> -> JSON
+[{"id":9007199254740993,"customer":"Ana, Silva","total_cents":1990},{"id":42,"customer":"João","total_cents":3500}]
+== matches orders.toon byte for byte: true
+== same rows, IDs, names and cents: true
+bad-type.toon: ErrorKind.Type at $[1].total_cents, line 3, column 12, expected u64, found str
+bad-type.json: ErrorKind.Type at $[1].total_cents, no position, expected u64, found str

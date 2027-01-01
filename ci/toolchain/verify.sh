@@ -20,6 +20,8 @@ for member in core json toon examples; do
     blood check "$member" --frozen
     blood test "$member" --frozen
 done
+# The consumer example has no tests. `ci/check.sh` runs it and compares its output.
+blood check examples/orders --frozen
 
 # The consumer declares only the core, so it must not resolve either adapter.
 copy=$(mktemp -d)

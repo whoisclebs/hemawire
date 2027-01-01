@@ -31,7 +31,7 @@
 - **Errors with a path.** A `Range` error at `$[1].id` tells you the second order’s ID falls outside the range of a `u64`.
 - **Read just the fields you need.** The [`Reference` model](examples/reference.blood) takes only `id` from each order. It checks that the field appears exactly once, even when you skip `customer` and `total_cents`.
 
-> HemaWire is pre-1.0. Today you can use `@derive(hemawire.Model)` on structs with named fields, with `rename`, or implement `hemawire.Model` by hand. Derived models reject undeclared fields by default. The [JSON](json/contract_tests.blood) and [TOON](toon/contract_tests.blood) packages contain contract tests. Full codecs are planned.
+> HemaWire is pre-1.0. Today you can use `@derive(hemawire.Model)` on structs with named fields, with `rename`, or implement `hemawire.Model` by hand. Derived models reject undeclared fields by default. The [JSON](json/contract_tests.blood) and [TOON](toon/contract_tests.blood) packages contain contract tests. Typed `decode` and `encode` work for JSON and for TOON objects and simple tables ([orders example](examples/orders)). The other TOON forms are planned.
 
 <details>
 <summary>Compatibility with Blood 0.0.30</summary>
@@ -146,7 +146,7 @@ Both tests should pass. Commit `package.lock` to keep using the same revision of
 <details>
 <summary>Working on HemaWire</summary>
 
-The next milestone is to turn [two JSON orders](examples/fixtures/orders.json) into [this TOON table](examples/fixtures/orders.toon) and back. The result must preserve both IDs, the comma in Ana’s name and the tilde in João’s name.
+The [orders example](examples/orders) turns [two JSON orders](examples/fixtures/orders.json) into [this TOON table](examples/fixtures/orders.toon) and back, preserving both IDs, the comma in Ana’s name and the tilde in João’s name. [Gate 02](docs/gates/02.md) records what is still pending.
 
 Read the [mapping rules](docs/architecture.md) and [contribution guide](CONTRIBUTING.md). Run `blood check`, `blood lint` and `blood test` from the repository root. [AGENTS.md](AGENTS.md) covers the same workflow for coding agents.
 

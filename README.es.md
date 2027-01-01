@@ -31,7 +31,7 @@
 - **Localiza el error.** Un error `Range` en `$[1].id` indica que el ID del segundo pedido está fuera del rango de un `u64`.
 - **Lee solo los campos que necesitas.** El [modelo `Reference`](examples/reference.blood) extrae solo el campo `id` de cada pedido. Comprueba que aparezca exactamente una vez aunque omitas `customer` y `total_cents`.
 
-> HemaWire aún no ha llegado a la versión 1.0. Hoy puedes usar `@derive(hemawire.Model)` en structs con campos con nombre, con `rename`, o implementar `hemawire.Model` a mano. Los modelos derivados rechazan por defecto los campos no declarados. Los paquetes [JSON](json/contract_tests.blood) y [TOON](toon/contract_tests.blood) contienen pruebas de contrato. Tenemos previsto añadir los códecs completos.
+> HemaWire aún no ha llegado a la versión 1.0. Hoy puedes usar `@derive(hemawire.Model)` en structs con campos con nombre, con `rename`, o implementar `hemawire.Model` a mano. Los modelos derivados rechazan por defecto los campos no declarados. Los paquetes [JSON](json/contract_tests.blood) y [TOON](toon/contract_tests.blood) contienen pruebas de contrato. `decode` y `encode` tipados ya funcionan con JSON y con objetos y tablas simples en TOON ([ejemplo de pedidos](examples/orders)). Las demás formas de TOON están previstas.
 
 <details>
 <summary>Compatibilidad con Blood 0.0.30</summary>
@@ -146,7 +146,7 @@ Ambas pruebas deberían pasar. Incluye `package.lock` en tu repositorio para seg
 <details>
 <summary>Cómo contribuir a HemaWire</summary>
 
-El próximo objetivo es convertir [dos pedidos en JSON](examples/fixtures/orders.json) en [esta tabla TOON](examples/fixtures/orders.toon) y volver a JSON. Ambos identificadores, la coma en el nombre de Ana y la tilde sobre la «a» de João deben conservarse en ambas conversiones.
+El [ejemplo de pedidos](examples/orders) convierte [dos pedidos en JSON](examples/fixtures/orders.json) en [esta tabla TOON](examples/fixtures/orders.toon) y de vuelta, conservando ambos ID, la coma en el nombre de Ana y la tilde en el de João. El [gate 02](docs/gates/02.md) recoge lo que sigue pendiente.
 
 Lee las [reglas de conversión](docs/architecture.md) y la [guía de contribución](CONTRIBUTING.md). Ejecuta `blood check`, `blood lint` y `blood test` desde la raíz del repositorio. [AGENTS.md](AGENTS.md) explica el mismo proceso para los agentes de programación.
 

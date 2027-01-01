@@ -1,0 +1,8 @@
+namespace smoke_gate
+
+@derive(hemawire.Model)
+pub struct Order {
+    pub id: u64
+    pub customer: str
+    pub total_cents: u64
+}

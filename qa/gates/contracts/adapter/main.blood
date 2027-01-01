@@ -1,13 +1,17 @@
-/// The real codecs behind the fixture runner's protocol (qa/runner/README.md). TOON has no reader yet,
-/// so its decoding cases stay pending.
+/// The real codecs behind the fixture runner's protocol (qa/runner/README.md). A TOON form the reader does
+/// not read yet exits with 4, so its case stays pending.
 namespace gate_adapter
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let args = std.os.args()
     if args.len() < 2 { return 2 }
-    if args[0] != "json-parse" && args[0] != "toon-encode" { return 4 }
+    if args[0] != "json-parse" && args[0] != "toon-encode" && args[0] != "toon-decode" { return 4 }
     try {
         let input = std.sys.Fs.read(args[1])?
+        if args[0] == "toon-decode" {
+            if args.len() < 5 { return 2 }
+            return decode(input.view_of(), args[2], args[4])?
+        }
         let parsed = try hemawire_json.decode_value_bytes(input.view_of())
         if args[0] == "json-parse" {
             if parsed is .Ok(_) { 0 } else { 3 }
@@ -18,6 +22,22 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
         }
     } catch {
         std.sys.IoError { .. } => 2,
+    }
+}
+
+priv fn decode(input: [u8], indent: str, strict: str) -> u8 needs { std.sys.Stdio }
+    fails { std.sys.IoError } {
+    let .Some(width) = std.json.Value.Number(std.json.Number { text: indent.clone() }).as_u64() else { return 2 }
+    let options = hemawire_toon.DecodeOptions { indent: width, strict: strict == "true" }
+    let read = try hemawire_toon.decode_value_bytes(input, options)
+    match read {
+        .Ok(value) => {
+            let written = try hemawire_json.encode_value(value)
+            let .Ok(out) = written else { return 3 }
+            std.sys.Stdio.write_out(out)?
+            0
+        }
+        .Err(error) => if error.expected == "a form this reader supports" { 4 } else { 3 },
     }
 }
 

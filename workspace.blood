@@ -1,4 +1,4 @@
 Workspace {
     toolchain: "0.0.30"
-    members: ["core", "json", "toon", "examples"]
+    members: ["core", "json", "toon", "examples", "examples/orders"]
 }

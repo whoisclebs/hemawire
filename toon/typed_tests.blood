@@ -1,0 +1,74 @@
+namespace hemawire_toon
+
+// `@derive` needs the deriver, so these models are written by hand. The derived path is covered by qa/gates/smoke.
+
+struct Item {
+    id: u64
+    name: str
+}
+
+impl hemawire.Model for Item {
+    fn to_value(x: Self, ctx: hemawire.Context) -> std.json.Value fails { hemawire.Error } {
+        hemawire.object(["id", "name"], [
+            hemawire.to_value(x.id, ctx.field("id"))?,
+            hemawire.to_value(x.name.clone(), ctx.field("name"))?,
+        ])
+    }
+
+    fn from_value(value: std.json.Value, ctx: hemawire.Context) -> Item fails { hemawire.Error } {
+        hemawire.deny_unknown(value, ["id", "name"], ctx)?
+        Item { id: hemawire.required(value, "id", ctx)?, name: hemawire.required(value, "name", ctx)? }
+    }
+}
+
+priv fn decode_failure(input: str) -> hemawire.Error {
+    let read: std.Result<Vec<Item>, hemawire.Error> = try decode<Vec<Item>>(input)
+    let .Err(error) = read else {
+        assert false
+        return hemawire.Error { kind: .Type, context: hemawire.Context {}, expected: "an error", found: "a value" }
+    }
+    error.clone()
+}
+
+test "a typed list survives TOON with its digits and quotes" {
+    let items: Vec<Item> = [Item { id: 9007199254740993, name: "Ana, Silva" }, Item { id: 2, name: "João" }]
+    let text = encode<Vec<Item>>(items)?
+    assert text == "[2]{id,name}:\n  9007199254740993,\"Ana, Silva\"\n  2,João"
+    let back = decode<Vec<Item>>(text)?
+    assert back.len() == 2
+    assert back[0].id == 9007199254740993
+    assert back[0].name == "Ana, Silva"
+    assert back[1].name == "João"
+}
+
+test "a model error takes the position of its cell" {
+    let error = decode_failure("[2]{id,name}:\n  1,a\n  abc,b")
+    assert error.kind == .Type
+    assert error.context.format == .Toon
+    assert error.context.path() == "$$[1].id"
+    assert error.context.position == .Some(hemawire.Position { line: 3, column: 3 })
+    assert error.expected == "u64"
+    assert error.found == "str"
+}
+
+test "a missing field takes the position of its row" {
+    let error = decode_failure("[1]{id}:\n  1")
+    assert error.kind == .Missing
+    assert error.context.path() == "$$[0].name"
+    assert error.context.position == .Some(hemawire.Position { line: 2, column: 3 })
+}
+
+test "an unknown column is rejected unless the options ignore it" {
+    let text = "[1]{id,name,extra}:\n  1,a,x"
+    let error = decode_failure(text)
+    assert error.kind == .Unknown
+    assert error.context.position == .Some(hemawire.Position { line: 2, column: 7 })
+    let items = decode<Vec<Item>>(text, DecodeOptions { unknown: .Ignore })?
+    assert items[0].id == 1
+}
+
+test "a reader error passes through with its own position" {
+    let error = decode_failure("[2]{id,name}:\n  1,a")
+    assert error.kind == .Syntax
+    assert error.context.position == .Some(hemawire.Position { line: 1, column: 1 })
+}

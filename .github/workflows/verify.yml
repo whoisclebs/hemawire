@@ -72,3 +72,17 @@ jobs:
         run: ci/install-blood.sh
       - name: Check both order conversions against fixed expectations
         run: qa/cross/run.sh
+
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install native link tools
+        run: sudo apt-get update && sudo apt-get install -y clang lld
+      - name: Install pinned Blood compiler
+        run: ci/install-blood.sh
+      - name: Run the order samples end to end
+        run: qa/gates/smoke/run.sh
