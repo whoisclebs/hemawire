@@ -1,35 +1,84 @@
-# HemaWire
+<p align="center">
+  <a href="https://github.com/whoisclebs/hemawire"><img src="docs/assets/hemawire.svg" alt="HemaWire" width="236"></a>
+</p>
 
-**Typed serialization for [Blood](https://github.com/anomalyco/blood), starting with exact 64-bit IDs and field-level errors.**
+<p align="center">
+  <strong>Typed serialization for <a href="https://github.com/anomalyco/blood">Blood</a>.</strong><br>
+  Keep every digit of a 64-bit ID and see exactly which field failed.
+</p>
 
-[![CI](https://github.com/whoisclebs/hemawire/actions/workflows/ci.yml/badge.svg)](https://github.com/whoisclebs/hemawire/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-red)](LICENSE)
-[Quick start](#quick-start) · [Design](docs/architecture.md) · [Contribute](CONTRIBUTING.md) · [Português](#em-português)
+<p align="center">
+  <a href="https://github.com/anomalyco/blood/releases/tag/v0.0.30"><img alt="Blood 0.0.30" src="https://img.shields.io/badge/Blood-0.0.30-d43121?labelColor=24292f"></a>
+  <a href="https://github.com/whoisclebs/hemawire/actions/workflows/ci.yml?query=branch%3Amain"><img alt="CI on main" src="https://img.shields.io/github/actions/workflow/status/whoisclebs/hemawire/ci.yml?branch=main&amp;label=CI&amp;labelColor=24292f"></a>
+  <a href="https://github.com/whoisclebs/hemawire/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/whoisclebs/hemawire?style=flat&amp;color=9c6200&amp;labelColor=24292f"></a>
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/whoisclebs/hemawire?color=38675b&amp;labelColor=24292f"></a>
+</p>
 
-| Maturity | Blood | Tested here | Still unverified |
-| --- | --- | --- | --- |
-| Pre-1.0 · unreleased | [0.0.30](https://github.com/anomalyco/blood/releases/tag/v0.0.30) | Linux x86-64, Wasm `wasm32-unknown` (pure example) | Linux arm64, macOS Apple Silicon, experimental Windows |
+<p align="center">
+  <a href="#get-started">Get started</a> ·
+  <a href="#use-hemawire-in-your-project">Install</a> ·
+  <a href="examples/">Examples</a> ·
+  <a href="docs/architecture.md">Architecture</a> ·
+  <a href="CONTRIBUTING.md">Contribute</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
+</p>
 
-An order arrives with ID `9007199254740993`. Converting it to a double can change its last digit. HemaWire reads the original digits from Blood’s ordered `std.json.Value` and maps them to a checked `u64`. If a field is missing, repeated or the wrong type, the error points to the field, such as `$[0].id`.
+<p align="center"><strong>English</strong> · <a href="README.pt-BR.md">Português</a> · <a href="README.es.md">Español</a></p>
 
-The goal is one model for JSON and TOON. **Today the core supports manual models, unsigned IDs and required fields.** The JSON and TOON packages hold contract tests. Full codecs and `@derive(hemawire.Model)` are planned.
+## Why HemaWire?
 
-## Quick start
+- **Exact integers.** The order ID `9007199254740993` rounds to `9007199254740992` as an `f64`. HemaWire reads the original digits as a `u64`.
+- **Errors with a path.** A `Range` error at `$[1].id` tells you the second order’s ID falls outside the range of a `u64`.
+- **Read just the fields you need.** The [`Reference` model](examples/reference.blood) takes only `id` from each order. It checks that the field appears exactly once, even when you skip `customer` and `total_cents`.
 
-Install [Blood](https://github.com/anomalyco/blood/blob/v0.0.30/README.md#get-started) and Clang 16+ on Linux x86-64. The workspace pins the compiler. Clone the repository and run the checks from its root.
+> HemaWire is pre-1.0. You can implement `hemawire.Model` by hand today. The [JSON](json/contract_tests.blood) and [TOON](toon/contract_tests.blood) packages contain contract tests. Full codecs and `@derive(hemawire.Model)` are planned.
+
+<details>
+<summary>Compatibility with Blood 0.0.30</summary>
+
+| Target | What we’ve tested |
+| --- | --- |
+| Linux x86-64 | Native tests, order example and benchmark |
+| WebAssembly (`wasm32-unknown`) | [Read and write an order ID](examples/smoke.blood) with no host imports |
+| Linux arm64 and macOS Apple silicon | Untested |
+| Windows | Experimental in Blood, untested here |
+
+Blood is pre-alpha. Its ownership checker has known limitations and its native cryptography and TLS are unaudited.
+
+</details>
+
+## Get started
+
+Install [Blood 0.0.30](https://github.com/anomalyco/blood/blob/v0.0.30/README.md#get-started) and Clang 16 or later on Linux x86-64. Run the order example from the repository root.
 
 ```sh
 git clone https://github.com/whoisclebs/hemawire.git
 cd hemawire
-blood check
-blood test
 blood run orders.main
 ```
 
-Expected output is `First order ID: 9007199254740993`. The [example](examples/main.blood) uses the host filesystem. Its [test](examples/main_tests.blood) supplies `std.sys.MemFs` to the same function.
+You should see `First order ID: 9007199254740993`. Compare the last digit with Ana’s ID in [orders.json](examples/fixtures/orders.json).
 
-## Try the core in another project
+Blood’s `std.json.Value` keeps the original number text. HemaWire checks that `id` appears exactly once and that its value fits a `u64`. If another system reads every number as a double, agree on a string format for IDs above `2^53 − 1`.
 
-In a new directory, save this as `package.blood`. Until the first release, use the development branch and commit the generated `package.lock` to pin your checkout.
+## What if an order has two IDs?
+
+```json
+{"id":42,"id":43}
+```
+
+Blood’s `order.get("id")` returns `43`. HemaWire’s `required<u64>` reports `DuplicateKey` at `$.id`.
+
+| Order | Result of reading `id` as a `u64` |
+| --- | --- |
+| `{"id":42}` | `42` |
+| `{}` | `Missing` at `$.id` |
+| `{"id":"042"}` | `Type` at `$.id` |
+| `{"id":18446744073709551616}` | `Range` at `$.id` |
+
+## Use HemaWire in your project
+
+In an empty directory, save this as `package.blood`. Only the tests need filesystem access.
 
 <!-- manifest -->
 ```blood
@@ -41,19 +90,23 @@ Package {
     deps: [
         Dep {
             name: "hemawire"
-            source: .Git { url: "https://github.com/whoisclebs/hemawire.git", branch: "main", path: "core" }
+            source: .Git {
+                url: "https://github.com/whoisclebs/hemawire.git"
+                branch: "main"
+                path: "core"
+            }
         }
     ]
 }
 ```
 
-Save this as `main.blood`, then run `blood pkg lock` and `blood test`.
+Save the two tests below as `main.blood`. The first uses Blood’s in-memory filesystem. The second checks the error you get from the order with two IDs.
 
 <!-- demo -->
 ```blood
 namespace demo
 
-test "read an exact order ID without touching disk" {
+test "keep every digit of the order ID" {
     provide { std.sys.MemFs } {
         let input = r#"{"id":9007199254740993,"customer":"Ana, Silva"}"#
         std.sys.Fs.write("/order.json", std.bytes.of_str(input))?
@@ -66,22 +119,41 @@ test "read an exact order ID without touching disk" {
         assert encoded.encode() == "9007199254740993"
     }
 }
+
+test "reject a repeated order ID" {
+    let order = std.json.Value.parse(r#"{"id":42,"id":43}"#)?
+    let root = hemawire.Context { format: .Json }
+    assert order.get("id")?.as_u64() == .Some(43)
+    let result = try hemawire.required<u64>(order, "id", root)
+    assert result is .Err(err) && err.kind == .DuplicateKey && err.context.path() == r#"$.id"#
+}
 ```
 
-For a complete manual implementation of `hemawire.Model`, see [Reference](examples/reference.blood). It selects just the ID and writes only that field. If a receiving system stores all numbers as IEEE 754 doubles, agree on textual IDs for values beyond `2^53 − 1`.
+Fetch the dependency and run the tests.
 
-## Help shape the first release
+```sh
+blood pkg lock
+blood test
+```
 
-Start with a [small contribution](CONTRIBUTING.md#first-contributions) or [open an issue](https://github.com/whoisclebs/hemawire/issues/new/choose) with a synthetic input and its expected output. We welcome reports and pull requests in English or Portuguese.
+Both tests should pass. Commit `package.lock` to keep using the same revision of `main` until the first release.
 
-- **Now** · Review the [mapping contract](docs/architecture.md) and test edge cases.
-- **Next** · Generate mappings for named structs and build independent JSON and TOON adapters.
-- **First demonstration** · Turn [these orders](examples/fixtures/orders.json) into [this table](examples/fixtures/orders.toon) and back, preserving every digit. Report a bad cell as `$[1].total_cents`, line 3.
+## Community
 
-Blood is pre-alpha. Its ownership checker has known limitations and its native cryptography and TLS are unaudited. HemaWire makes no cryptographic guarantees.
+- [Report a bug](https://github.com/whoisclebs/hemawire/issues/new?template=bug.yml) with the smallest synthetic input that reproduces it, what you expected and what you got.
+- [Propose a change](https://github.com/whoisclebs/hemawire/issues/new?template=proposal.yml) or [pick a first contribution](CONTRIBUTING.md#first-contributions). English and Portuguese are welcome.
 
-## Em português
+<details>
+<summary>Working on HemaWire</summary>
 
-A HemaWire está na fase de fundação. O núcleo preserva IDs de 64 bits, identifica campos ausentes ou repetidos e informa o caminho do erro. Os adaptadores completos de JSON e TOON vêm depois. Para experimentar, rode `blood test` e `blood run orders.main` na raiz do projeto. Contribuições em português são bem-vindas.
+The next milestone is to turn [two JSON orders](examples/fixtures/orders.json) into [this TOON table](examples/fixtures/orders.toon) and back. The result must preserve both IDs, the comma in Ana’s name and the tilde in João’s name.
 
-[MIT](LICENSE) · [Changelog](CHANGELOG.md)
+Read the [mapping rules](docs/architecture.md) and [contribution guide](CONTRIBUTING.md). Run `blood check`, `blood lint` and `blood test` from the repository root. [AGENTS.md](AGENTS.md) covers the same workflow for coding agents.
+
+</details>
+
+[Meet the contributors](https://github.com/whoisclebs/hemawire/graphs/contributors) · [Open issues](https://github.com/whoisclebs/hemawire/issues) · [Star history](https://www.star-history.com/?repos=whoisclebs%2Fhemawire&type=date&legend=top-left)
+
+## License
+
+HemaWire is available under the [MIT License](LICENSE).
