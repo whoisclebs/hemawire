@@ -1,0 +1,20 @@
+namespace hemawire_toon
+
+/// The document delimiter of TOON 4.4 section 11. It also decides which strings need quotes.
+@derive(Copy, Eq, Show)
+pub enum Delimiter { Comma, Tab, Pipe }
+
+@derive(Copy)
+pub struct EncodeOptions {
+    pub indent: u64 = 2
+    pub delimiter: Delimiter = .Comma
+}
+
+fn writer_options(options: EncodeOptions) -> toon.EncodeOptions {
+    let delimiter: toon.Delimiter = match options.delimiter {
+        .Comma => .Comma,
+        .Tab => .Tab,
+        .Pipe => .Pipe,
+    }
+    toon.EncodeOptions { indent_size: options.indent, delimiter }
+}

@@ -1,0 +1,8 @@
+{
+  "version": "4.4",
+  "category": "encode",
+  "description": "HemaWire self-test cases, not part of the TOON suite",
+  "tests": [
+    { "name": "writes a wide integer", "input": { "id": 9007199254740993 }, "expected": "id: 9007199254740993", "options": { "delimiter": "|", "indentSize": 2 } }
+  ]
+}

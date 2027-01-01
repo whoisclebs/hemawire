@@ -2,11 +2,14 @@
 # Run from the repository root with Blood, Clang, wasm-ld and Node on PATH.
 set -euo pipefail
 
+# The pinned TOON writer has to be in the cache before any --frozen command.
+blood pkg fetch
 blood check --frozen
 blood lint --frozen
 blood test --frozen
 blood test --engine native --frozen
 blood test --engine vm --seeds 0:100 --frozen
+core/derive_schema_check.sh
 blood run orders.main --frozen
 blood run orders.smoke.main --frozen
 blood bench --samples 5 --warmup-ms 50 --min-ms 50
