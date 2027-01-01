@@ -1,0 +1,4 @@
+@derive(hemawire.Model)
+pub enum Invalid<T> {
+    Open,
+}
