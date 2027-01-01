@@ -1,0 +1,54 @@
+namespace hemawire
+
+priv fn type_error(context: Context) -> Error {
+    Error { kind: .Type, context: context.clone(), expected: "u64", found: "str" }
+}
+
+priv fn repeated(part: str, count: u64) -> str {
+    let out = ""
+    for _ in 0..count { out.push(part) }
+    out
+}
+
+test "a report names format, kind, path and position" {
+    let root = Context { format: .Toon }
+    let context = root.index(1).field("total_cents")
+    assert type_error(context).report() == "toon: Type at $$[1].total_cents: expected u64, found str"
+    assert type_error(context.at(3, 12)).report()
+        == "toon: Type at $$[1].total_cents (line 3, column 12): expected u64, found str"
+}
+
+test "names with dots, brackets and quotes stay unambiguous in a report" {
+    let context = Context {}.field("a.b").field("c[0]").field("say \"hi\"").index(0)
+    assert type_error(context).report() == r#"value: Type at $["a.b"]["c[0]"]["say \"hi\""][0]: expected u64, found str"#
+}
+
+test "a report cuts a long name, and the path keeps it whole" {
+    let exact = repeated("k", 64)
+    assert type_error(Context {}.field(exact)).report() == "value: Type at $$.$exact: expected u64, found str"
+    let context = Context {}.field(repeated("k", 65))
+    assert type_error(context).report() == "value: Type at $$[\"$exact\"...]: expected u64, found str"
+    assert context.path() == "$$.${repeated("k", 65)}"
+    // 63 bytes, then a two byte character: the cut moves back to keep it whole.
+    let wide = Context {}.field("${repeated("k", 63)}é tail")
+    assert type_error(wide).report() == "value: Type at $$[\"${repeated("k", 63)}\"...]: expected u64, found str"
+}
+
+test "a position comes from the path or its nearest ancestor and never replaces one" {
+    let positions = std.Map.new<str, Position>()
+    positions.insert("$$", Position { line: 1, column: 1 })
+    positions.insert("$$[\"a.b\"]", Position { line: 2, column: 3 })
+    let context = Context { format: .Toon }.field("a.b")
+
+    let exact = type_error(context).locate(positions)
+    assert exact.context.position == .Some(Position { line: 2, column: 3 })
+    let below = type_error(context.field("missing")).locate(positions)
+    assert below.context.position == .Some(Position { line: 2, column: 3 })
+    assert below.context.path() == "$$[\"a.b\"].missing"
+    // `a` then `b` is another path than the key `a.b`.
+    let other = type_error(Context {}.field("a").field("b")).locate(positions)
+    assert other.context.position == .Some(Position { line: 1, column: 1 })
+    let kept = type_error(context.at(9, 9)).locate(positions)
+    assert kept.context.position == .Some(Position { line: 9, column: 9 })
+    assert type_error(context).locate(std.Map.new<str, Position>()).context.position == .None
+}

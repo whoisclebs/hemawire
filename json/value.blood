@@ -7,12 +7,7 @@ namespace hemawire_json
 pub fn decode_value_bytes(input: [u8], options: DecodeOptions = DecodeOptions {}) -> std.json.Value from {} fails { hemawire.Error } {
     let limits = options.limits
     let ctx = hemawire.Context { format: .Json }
-    if limits.max_depth > 128 {
-        fail hemawire.Error { kind: .Limit, context: ctx, expected: "max_depth of at most 128", found: "a larger setting" }
-    }
-    if input.len() > limits.max_bytes {
-        fail hemawire.Error { kind: .Limit, context: ctx, expected: "at most ${limits.max_bytes} bytes", found: "larger input" }
-    }
+    hemawire.check_input(input.len(), ctx, limits)?
     // `Value` replaces a lone surrogate with U+FFFD and cannot refuse it, so a first pass does.
     // That pass cannot build the value: `Doc` rewrites decimals.
     let checked = try std.json.Doc.parse_bytes_with(input, .{ max_depth: limits.max_depth, surrogates: .Reject })
