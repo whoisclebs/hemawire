@@ -76,7 +76,7 @@ test "a repeated key is lost upstream and refused by the adapter" {
 }
 
 test "the number rewriter refuses what is not a JSON number" {
-    for text in ["", "01", "1.", ".5", "+1", "NaN", "1e99999999999999999999", "\"1\""] {
+    for text in ["", "01", "1.", ".5", "+1", "NaN", "1e99999999999999999999", "\"1\"", " 1", "1 ", "1\n"] {
         assert canonical_number(text) is .None
     }
     assert canonical_number("12.5e-8") == .Some("1.25e-7")

@@ -57,6 +57,9 @@ pub fn canonical_number(text: str) -> Option<str> {
 }
 
 priv fn is_json_number(text: str) -> bool {
+    // The parser accepts surrounding whitespace, which the rewriter must not see.
+    if text.is_empty() || !std.text.is_ascii_digit(text.byte(text.len() - 1)) { return false }
+    if !(text.byte(0) == '-' || std.text.is_ascii_digit(text.byte(0))) { return false }
     let parsed = try { parse_dom(text)? }
     parsed is .Ok(.Number { .. })
 }
