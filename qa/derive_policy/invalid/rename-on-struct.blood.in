@@ -1,0 +1,5 @@
+@hemawire.Model(rename: "x")
+@derive(hemawire.Model)
+pub struct Invalid {
+    pub id: u64
+}

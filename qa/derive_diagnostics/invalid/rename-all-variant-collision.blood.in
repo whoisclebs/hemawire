@@ -1,0 +1,7 @@
+@hemawire.Model(rename_all: "kebab-case")
+@derive(hemawire.Model)
+pub enum Invalid {
+    InReview,
+    @hemawire.Model(rename: "in-review")
+    Paid,
+}

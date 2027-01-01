@@ -200,7 +200,7 @@ Writing `None` produces `null`, so the first document is written back as the sec
 the first.
 
 A field can also declare a default, which replaces only a missing key. [Field attributes](../attributes.md) lists
-defaults, `rename`, `alias` and `skip`.
+defaults, `rename`, `rename_all` (one rule such as `camelCase` for the whole model), `alias` and `skip`.
 
 A field that is not an `Option` and has no default needs a value.
 

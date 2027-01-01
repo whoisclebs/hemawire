@@ -22,9 +22,9 @@ blood test consumer --engine native --frozen
 
 echo '== a wide model stays within the deriver step budget'
 {
-    printf 'namespace policy_consumer\n\n@derive(hemawire.Model)\npub struct Wide {\n'
+    printf 'namespace policy_consumer\n\n@hemawire.Model(rename_all: "camelCase")\n@derive(hemawire.Model)\npub struct Wide {\n'
     for i in $(seq 1 100); do
-        printf '    @hemawire.Model(alias: "a%s")\n    pub f%s: u64 = 1\n' "$i" "$i"
+        printf '    @hemawire.Model(alias: "a%s")\n    pub a_rather_long_field_name_%s: u64 = 1\n' "$i" "$i"
     done
     printf '}\n'
 } >consumer/wide.blood
@@ -59,3 +59,26 @@ expect skip-with-rename '`skip` on `secret` cannot be combined with `rename`, `a
 expect omit-none-not-option '`omit_none` on `id` needs an `Option` field'
 expect omit-none-with-default '`omit_none` on `note` cannot be combined with a default'
 expect nested-option-default '`Option<Option<T>>` is ambiguous on the wire'
+expect rename-all-on-field '`rename_all` goes on the struct, not on the field `id`'
+
+# These attributes sit above the struct, so a case file holds the whole declaration.
+expect_header() {
+    { printf 'namespace policy_consumer\n\n'; cat "$gate/invalid/$1.blood.in"; } >consumer/invalid.blood
+    if out=$(blood check --frozen 2>&1); then
+        echo "FAIL $1: compiled"
+        exit 1
+    fi
+    if ! grep -qF -- "$2" <<<"$out"; then
+        echo "FAIL $1: expected '$2', got:"
+        echo "$out"
+        exit 1
+    fi
+    echo "ok $1: $2"
+}
+
+expect_header rename-all-collision 'fields `user_id` and `userId` use the external name `userId`'
+expect_header rename-all-over-rename 'fields `first` and `user_id` use the external name `userId`'
+expect_header rename-all-unknown 'unknown `rename_all` rule `camel`'
+expect_header rename-all-empty 'unknown `rename_all` rule ``'
+expect_header rename-on-struct '`rename` goes on a field or variant'
+expect_header rename-all-no-words '`rename_all` leaves `__` without a name'

@@ -1,0 +1,82 @@
+namespace hemawire
+
+// `rename_all`: one rule for the external names of a whole struct or enum.
+
+/// The rule written on the derive target, or an empty string when there is none.
+priv fn rename_rule(s: std.meta.Schema) -> str fails { std.meta.Refused } {
+    let attrs = std.meta.def_attrs(s, s.target)
+    for key in ["rename", "alias", "skip", "omit_none"] {
+        if std.meta.has_attr(attrs, key)? {
+            fail std.meta.Refused { field: "", reason: "`$key` goes on a field or variant. A struct or enum accepts only `rename_all`" }
+        }
+    }
+    let rule = std.meta.attr_str(attrs, "rename_all", "")?
+    let known: Vec<str> = ["camelCase", "PascalCase", "snake_case", "SCREAMING_SNAKE_CASE", "kebab-case"]
+    if std.meta.has_attr(attrs, "rename_all")? && !known.contains(rule) {
+        fail std.meta.Refused {
+            field: "",
+            reason: "unknown `rename_all` rule `$rule`. Use `camelCase`, `PascalCase`, `snake_case`, `SCREAMING_SNAKE_CASE` or `kebab-case`",
+        }
+    }
+    rule
+}
+
+/// The name of one field or variant on the wire: its `rename` when written, then the rule, then
+/// the declared name.
+priv fn external_name(attrs: Vec<std.meta.AttrArg>, declared: str, rule: str) -> str fails { std.meta.Refused } {
+    if std.meta.has_attr(attrs, "rename")? || rule == "" {
+        return std.meta.attr_str(attrs, "rename", declared)?
+    }
+    let name = apply_rule(rule, declared)
+    if name == "" {
+        fail std.meta.Refused { field: declared.clone(), reason: "`rename_all` leaves `$declared` without a name. Write a `rename`" }
+    }
+    name
+}
+
+/// Split `declared` into words and join them as `rule` says. Words end at `_`, before a capital
+/// that follows anything but a capital, and before the last capital of a run that a small letter
+/// follows, as in `HTTPCode`. Digits stay with the word before them. Only ASCII letters change.
+priv fn apply_rule(rule: str, declared: str) -> str {
+    let out: Vec<u8> = []
+    let word_start = true
+    let words: u64 = 0
+    let len = declared.len()
+    for i in 0..len {
+        let byte = declared.byte(i)
+        if byte == 95 {
+            word_start = true
+            continue
+        }
+        if !word_start && is_upper(byte) {
+            if !is_upper(declared.byte(i - 1)) || (i + 1 < len && is_lower(declared.byte(i + 1))) {
+                word_start = true
+            }
+        }
+        if word_start && words > 0 {
+            if rule == "snake_case" || rule == "SCREAMING_SNAKE_CASE" { out.push(95) }
+            if rule == "kebab-case" { out.push(45) }
+        }
+        let capital = rule == "SCREAMING_SNAKE_CASE" ||
+            (word_start && (rule == "PascalCase" || (rule == "camelCase" && words > 0)))
+        if capital && is_lower(byte) {
+            out.push(byte - 32)
+        } else if !capital && is_upper(byte) {
+            out.push(byte + 32)
+        } else {
+            out.push(byte)
+        }
+        if word_start { words += 1 }
+        word_start = false
+    }
+    // Only ASCII bytes were changed, added or dropped, so the text is valid UTF-8 and nothing is lost.
+    std.text.from_utf8_lossy(out)
+}
+
+priv fn is_upper(byte: u8) -> bool {
+    byte >= 65 && byte <= 90
+}
+
+priv fn is_lower(byte: u8) -> bool {
+    byte >= 97 && byte <= 122
+}
