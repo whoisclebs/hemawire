@@ -1,0 +1,57 @@
+namespace hemawire_json
+
+// Minimal regressions for the deviations listed in qa/json/report.md (J3, RFC 8259 and JSONTestSuite).
+// The helpers `read_error` and `nest` are in value_tests.blood.
+
+test "surrogate escapes that std.json.Value replaces with U+FFFD are refused" {
+    // A lone first half, a lone second half, a first half followed by another character, and an
+    // inverted pair, as a string and as a key.
+    let cases: [str; 5] = [
+        r#""\ud800""#, r#""\udc00""#, r#""\ud800\u0041""#, r#""\udd1e\ud834""#, r#"{"\udfaa":0}"#,
+    ]
+    for text in cases {
+        let upstream = try std.json.Value.parse(text)
+        assert upstream is .Ok(_)
+        let .Some(err) = read_error(text, .{}) else { assert false; return }
+        assert err.kind == .Syntax && err.expected == "a valid string"
+    }
+    assert decode_value(r#""\ud834\udd1e""#)? == std.json.Value.Str("𝄞")
+}
+
+test "nesting past the limit is a Limit error even when the document is also malformed" {
+    let .Some(open) = read_error(nest("[", "", "", 129), .{}) else { assert false; return }
+    assert open.kind == .Limit
+    let .Some(shallow) = read_error(nest("[", "", "", 128), .{}) else { assert false; return }
+    assert shallow.kind == .Syntax
+}
+
+test "a byte order mark and UTF-16 text are refused" {
+    let cases: [[u8; 5]; 3] = [
+        [239u8, 187u8, 191u8, 123u8, 125u8], // UTF-8 mark and {}
+        [255u8, 254u8, 91u8, 0u8, 93u8], // UTF-16LE mark and [
+        [0u8, 91u8, 0u8, 93u8, 10u8], // UTF-16BE, no mark
+    ]
+    for bytes in cases {
+        let result = try decode_value_bytes(bytes)
+        let .Err(err) = result else { assert false; return }
+        assert err.kind == .Syntax
+    }
+}
+
+test "numbers outside every machine type are kept as written" {
+    let cases: [str; 5] = [
+        "1e400", "-1e400", "123.456e-789", "100000000000000000000", "-237462374673276894279832749832423479823246327846",
+    ]
+    for text in cases {
+        assert encode_value(decode_value(text)?)? == text
+    }
+}
+
+test "the tightest limits still bound the read" {
+    assert read_error("1", .{ max_depth: 0 }) == .None
+    let .Some(deep) = read_error("[]", .{ max_depth: 0 }) else { assert false; return }
+    assert deep.kind == .Limit
+    assert read_error("{}", .{ max_members: 0 }) == .None
+    let .Some(wide) = read_error(r#"{"a":1}"#, .{ max_members: 0 }) else { assert false; return }
+    assert wide.kind == .Limit
+}
