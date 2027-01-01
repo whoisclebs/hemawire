@@ -20,8 +20,9 @@ All three declare `caps: []`. Adapters never import each other. No global mutabl
 ```blood
 // Derivable for structs with named fields.
 @deriver(hemawire.derive, attrs: hemawire.Attrs,
-    uses: [hemawire.required, hemawire.optional, hemawire.or_default, hemawire.deny_unknown,
-        hemawire.object, hemawire.Context.field])
+    uses: [hemawire.required, hemawire.optional, hemawire.required_aliased, hemawire.optional_aliased,
+        hemawire.present, hemawire.deny_unknown, hemawire.object, hemawire.object_omitting,
+        hemawire.Context.field, std.Option])
 pub trait Model {
     fn to_value(x: Self, ctx: Context) -> std.json.Value from {} fails { Error }
     fn from_value(value: std.json.Value, ctx: Context) -> Self from {} fails { Error }
@@ -53,6 +54,12 @@ pub fn or_default<T: Model>(value: std.json.Value, name: str, move fallback: T, 
 pub fn deny_unknown(value: std.json.Value, names: Vec<str>, ctx: Context) fails { Error }
 pub fn object(keys: Vec<str>, values: Vec<std.json.Value>) -> std.json.Value
 
+// Helpers for field attributes
+pub fn required_aliased<T: Model>(value: std.json.Value, name: str, alias: str, ctx: Context) -> T from {} fails { Error }
+pub fn optional_aliased<T: Model>(value: std.json.Value, name: str, alias: str, ctx: Context) -> Option<T> from {} fails { Error }
+pub fn present<T: Model>(value: std.json.Value, names: Vec<str>, ctx: Context) -> Option<T> from {} fails { Error }   // None only when missing
+pub fn object_omitting(keys: Vec<str>, values: Vec<std.json.Value>, omitted: Vec<bool>) -> std.json.Value
+
 // Used by both adapters
 pub fn check_tree(value: std.json.Value, ctx: Context, limits: Limits) fails { Error }
 pub fn canonical_number(text: str) -> Option<str>      // TOON 4.4 section 2 form, computed on digits
@@ -65,7 +72,8 @@ Invariants:
 - Integers never pass through `f64`. A number token is validated, then converted once.
 - Fields are read by walking members in order. Never `get`, which hides a repeated key.
 - `optional` returns `None` for a missing key and for `null`. `or_default` uses the fallback only for a missing key.
-- `deny_unknown` runs before the fields are read and does nothing under `UnknownFields.Ignore`. A manual projection
+- `deny_unknown` runs before the fields are read. It refuses a value that is not an object, and under
+  `UnknownFields.Ignore` does nothing else. A manual projection
   that does not call it keeps ignoring extra keys.
 - Limits: `max_bytes` (16 MiB) is checked by adapters on input. `max_depth` counts nested objects and lists (a scalar
   document is 0) and `max_members` counts the members of one object. `check_tree` applies the last two. Lists have no
@@ -78,7 +86,8 @@ Invariants:
 - Lines and byte columns start at 1, list indexes at 0.
 
 The field matrix in [values.md](../decisions/values.md#field-mapping) is accepted. `Option<Option<T>>` is refused.
-The deriver accepts `rename` in D2. D3 adds alias, default, omission of `None` and skip. D4 adds unit enums.
+The deriver accepts `rename`, `alias`, `omit_none`, `skip` and declared field defaults
+([attributes](../attributes.md)). D4 adds unit enums.
 
 ## JSON: `hemawire_json`
 

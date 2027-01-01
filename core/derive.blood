@@ -10,7 +10,7 @@ pub fn derive(s: std.meta.Schema) -> std.meta.DerivePlan {
         let fields = describe_fields(s)?
         // The type checker would refuse these too, but without naming the field.
         for f in fields {
-            if !std.meta.has_impl(s, f.ty) {
+            if !f.skip && !std.meta.has_impl(s, f.ty) {
                 let target = std.meta.def_info(s, s.target).path
                 fail std.meta.Refused {
                     field: f.name.clone(),
@@ -21,9 +21,14 @@ pub fn derive(s: std.meta.Schema) -> std.meta.DerivePlan {
         let b = std.meta.builder(s)
         let required_def = std.meta.declared_use(s, "hemawire.required")?
         let optional_def = std.meta.declared_use(s, "hemawire.optional")?
+        let required_aliased_def = std.meta.declared_use(s, "hemawire.required_aliased")?
+        let optional_aliased_def = std.meta.declared_use(s, "hemawire.optional_aliased")?
+        let present_def = std.meta.declared_use(s, "hemawire.present")?
         let unknown_def = std.meta.declared_use(s, "hemawire.deny_unknown")?
         let object_def = std.meta.declared_use(s, "hemawire.object")?
+        let omitting_def = std.meta.declared_use(s, "hemawire.object_omitting")?
         let field_def = std.meta.declared_use(s, "hemawire.Context.field")?
+        let option = std.meta.declared_use(s, "std.Option")?
 
         // to_value(x = param 0, ctx = param 1)
         let x = std.meta.param(mut b, 0)
@@ -35,31 +40,116 @@ pub fn derive(s: std.meta.Schema) -> std.meta.DerivePlan {
         let trait_def = s.trait_def
         let keys: Vec<std.meta.Expr> = []
         let values: Vec<std.meta.Expr> = []
+        let omitted: Vec<std.meta.Expr> = []
+        let omits = false
+        let accepted: Vec<std.meta.Expr> = []
+        // One read per field on the wire, in declaration order, so the first error is the first field.
+        let slots: Vec<str> = []
+        let reads: Vec<std.meta.Expr> = []
         let inits: Vec<std.meta.FieldInit> = []
-        for f in fields {
+        let defaulted: Vec<(str, str)> = []
+        for i in 0..fields.len() {
+            let f = fields[i].clone()
+            // A skipped field is left out of the literal, so its declared default applies.
+            if f.skip { continue }
             let member = f.name.clone()
             let wire = std.meta.str_lit(mut b, f.wire_name.clone())
             keys.push(quote { $wire })
+            accepted.push(quote { $wire })
             values.push(quote { $trait_def.to_value($x.$member, $field_def($out_ctx, $wire))? })
-            let read = if f.optional {
-                quote { $optional_def($value, $wire, $in_ctx)? }
+            if f.omit_none {
+                omits = true
+                omitted.push(quote { $x.$member is $option.None })
             } else {
-                quote { $required_def($value, $wire, $in_ctx)? }
+                omitted.push(quote { false })
             }
-            inits.push(std.meta.FieldInit { name: f.name.clone(), value: read })
+
+            let aliased = f.alias != ""
+            let alias = std.meta.str_lit(mut b, f.alias.clone())
+            if aliased { accepted.push(quote { $alias }) }
+
+            let slot = "hw_field_$i"
+            // The reads are bound before the struct is built, so each call names its type.
+            let ty = f.ty
+            let inner = std.meta.instance_item(s, f.ty, "std.Option")
+            let read = if f.defaulted {
+                if aliased {
+                    quote { $present_def<$ty>($value, [$wire, $alias], $in_ctx)? }
+                } else {
+                    quote { $present_def<$ty>($value, [$wire], $in_ctx)? }
+                }
+            } else if inner is .Some(item) {
+                if aliased {
+                    quote { $optional_aliased_def<$item>($value, $wire, $alias, $in_ctx)? }
+                } else {
+                    quote { $optional_def<$item>($value, $wire, $in_ctx)? }
+                }
+            } else if aliased {
+                quote { $required_aliased_def<$ty>($value, $wire, $alias, $in_ctx)? }
+            } else {
+                quote { $required_def<$ty>($value, $wire, $in_ctx)? }
+            }
+            slots.push(slot.clone())
+            reads.push(read)
+            if f.defaulted {
+                defaulted.push((f.name.clone(), slot))
+            } else {
+                inits.push(std.meta.FieldInit { name: f.name.clone(), value: std.meta.local(mut b, slot) })
+            }
         }
 
-        let write = quote { $object_def([..$keys], [..$values]) }
+        let write = if omits {
+            quote { $omitting_def([..$keys], [..$values], [..$omitted]) }
+        } else {
+            quote { $object_def([..$keys], [..$values]) }
+        }
+
+        // Build with the required fields, then overwrite the defaults that the input provides.
         let target = s.target
-        let read = quote {
-            $unknown_def($value, [..$keys], $in_ctx)?
-            $target { ..$inits }
+        let built = quote { $target { ..$inits } }
+        let body = if defaulted.is_empty() {
+            built
+        } else {
+            let out = std.meta.local(mut b, "hw_out")
+            let steps: Vec<std.meta.Step> = []
+            for pair in defaulted {
+                let (member, slot) = pair
+                let found = std.meta.local(mut b, slot)
+                let assign = quote {
+                    match $found {
+                        $option.Some { value: hw_value } => { $out.$member = hw_value },
+                        _ => {},
+                    }
+                }
+                steps.push(std.meta.Step.Do { expr: assign })
+            }
+            let tail = std.meta.seq(mut b, steps, out)
+            bind(mut b, "hw_out", built, tail)
+        }
+        let read = body
+        for n in 0..slots.len() {
+            let i = slots.len() - 1 - n
+            read = bind(mut b, slots[i].clone(), reads[i], read)
+        }
+        let checked = quote {
+            $unknown_def($value, [..$accepted], $in_ctx)?
+            $read
         }
         std.meta.emit(b, [
             std.meta.ImplFn { name: "to_value", overflow: .Default, body: write },
-            std.meta.ImplFn { name: "from_value", overflow: .Default, body: read },
+            std.meta.ImplFn { name: "from_value", overflow: .Default, body: checked },
         ])
     } catch {
         std.meta.Refused { field, reason } => .Refuse { field, reason },
     }
+}
+
+/// `match value { name => body }`: a binding that does not need the type written out.
+priv fn bind(mut b: std.meta.Builder, name: str, value: std.meta.Expr, body: std.meta.Expr) -> std.meta.Expr {
+    let pattern = std.meta.bind_pat(mut b, name)
+    let guard = std.meta.unit(mut b)
+    std.meta.push_expr(mut b, std.meta.ExprNode.Match {
+        scrutinee: value,
+        arms: [std.meta.MatchArm { pat: pattern, has_guard: false, guard, body }],
+    })
 }

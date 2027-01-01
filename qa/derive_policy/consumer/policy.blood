@@ -1,0 +1,35 @@
+namespace policy_consumer
+
+/// One field per row of the attribute matrix.
+@derive(hemawire.Model)
+pub struct Job {
+    pub id: u64
+    @hemawire.Model(rename: "jobName", alias: "title")
+    pub name: str
+    @hemawire.Model(alias: "memo")
+    pub note: Option<str>
+    @hemawire.Model(omit_none: true)
+    pub tag: Option<str>
+    @hemawire.Model(alias: "tries")
+    pub retries: u64 = 3
+    pub label: Option<str> = .Some("new")
+    pub steps: Vec<str> = []
+    @hemawire.Model(skip: true)
+    pub secret: str = "local"
+    @hemawire.Model(skip: true)
+    pub hidden: Option<u64> = .None
+}
+
+/// A skipped field needs no `Model` impl, and nothing is left on the wire.
+pub struct Handle {
+    pub slot: u64
+}
+
+@derive(hemawire.Model)
+pub struct Session {
+    @hemawire.Model(skip: true)
+    pub handle: Handle = Handle { slot: 7 }
+}
+
+@derive(hemawire.Model)
+pub struct Empty {}
