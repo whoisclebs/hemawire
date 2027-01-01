@@ -16,6 +16,48 @@ pub fn object(keys: Vec<str>, values: Vec<std.json.Value>) -> std.json.Value {
     .Object { keys: names, values: nodes }
 }
 
+/// Leave one member for each repeated key of every object, in the place where the key first appeared,
+/// with its first or its last value. `.Reject` returns the tree as it is: `check_tree` is what refuses. An object
+/// with unpaired keys is left as it is. The caller has bounded the depth of the tree.
+pub fn resolve_duplicates(move value: std.json.Value, duplicates: DuplicateKeys) -> std.json.Value {
+    if duplicates == .Reject { return value }
+    match move value {
+        .List(items) => {
+            let list = move items
+            for i in 0..list.len() {
+                let item = std.mem.replace(mut list[i], .Null)
+                list[i] = resolve_duplicates(move item, duplicates)
+            }
+            .List(move list)
+        },
+        .Object { keys, values } => {
+            if keys.len() != values.len() { return .Object { keys, values } }
+            let nodes = move values
+            let slots = std.Map.new<str, u64>()
+            let kept_keys = std.buf.new<str>()
+            let kept = std.buf.new<std.json.Value>()
+            for i in 0..keys.len() {
+                let node = std.mem.replace(mut nodes[i], .Null)
+                let known: std.Result<u64, std.NotFound> = try slots.get(keys[i])
+                if known is .Ok(slot) {
+                    if duplicates == .KeepLast { kept[slot] = move node }
+                } else {
+                    slots.insert(keys[i].clone(), kept_keys.len())
+                    kept_keys.push(keys[i].clone())
+                    kept.push(move node)
+                }
+            }
+            // After the choice, so that a discarded value is not walked.
+            for i in 0..kept.len() {
+                let node = std.mem.replace(mut kept[i], .Null)
+                kept[i] = resolve_duplicates(move node, duplicates)
+            }
+            .Object { keys: kept_keys, values: kept }
+        },
+        other => other,
+    }
+}
+
 /// A token excludes outer whitespace. Hand-built nodes may hold anything.
 fn valid_number(raw: std.json.Number) -> bool {
     let token: Option<std.json.Number> = try std.json.decode<std.json.Number>(raw.text)

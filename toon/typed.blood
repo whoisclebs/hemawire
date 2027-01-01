@@ -12,7 +12,7 @@ namespace hemawire_toon
 pub fn decode<T: hemawire.Model>(input: str, options: DecodeOptions = DecodeOptions {}) -> T from {} fails { hemawire.Error } {
     let bytes: [u8] = input
     let document = read_located(bytes, options)?
-    let ctx = hemawire.Context { format: .Toon, unknown: options.unknown }
+    let ctx = hemawire.Context { format: .Toon, unknown: options.unknown, duplicates: options.duplicates }
     let read: std.Result<T, hemawire.Error> = try hemawire.from_value<T>(document.value, ctx)
     match read {
         .Ok(model) => model,

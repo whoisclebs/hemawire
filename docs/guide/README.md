@@ -206,7 +206,7 @@ Test: `null and missing in derived models`.
 
 ## Repeated and unknown keys
 
-The typed `decode` refuses a repeated key in either format, with `DuplicateKey` at its path.
+By default the typed `decode` refuses a repeated key in either format, with `DuplicateKey` at its path.
 
 ```json
 {"name":"Ana","name":"Bia"}
@@ -217,11 +217,26 @@ name: Ana
 name: Bia
 ```
 
-TOON has one exception, which you have to ask for. With `strict: false` the reader keeps the last value before the
-model runs, so this document reads as `Bia`. Keep the default for data you did not write.
+The `duplicates` option of each decode call chooses what happens instead:
 
-The dynamic `hemawire_json.decode_value` keeps repeated keys, as JSON allows them, and `encode_value` refuses to write
-them.
+| `duplicates` | The two documents above read as |
+| --- | --- |
+| `.Reject` (default) | `DuplicateKey` |
+| `.KeepFirst` | `Ana` |
+| `.KeepLast` | `Bia` |
+
+Dropping a value loses data without a word, so keep the default for data you did not write.
+
+- The kept value takes the place of the first occurrence, which matters for the order of a `std.Map`.
+- A field given by both its name and its alias follows the same option, in the order of the document.
+- A discarded value must still be well formed, but no model reads it.
+- In TOON the option also covers keyed table entries and repeated column names. `.KeepFirst` and `.KeepLast` then
+  accept, even with `strict: true`, documents that TOON 4.4 refuses.
+- TOON has one more case: with `strict: false`, `.Reject` does not reject a repeated key or column. The reader keeps
+  the last value, as section 14.4 of the specification requires.
+
+The dynamic `hemawire_json.decode_value` keeps repeated keys whatever the option says, as JSON allows them, and
+`encode_value` refuses to write them. The dynamic `hemawire_toon.decode_value` follows the option.
 
 Derived models also refuse a key they do not declare, with `Unknown` at `$.age` here. A misspelled optional field
 would otherwise disappear without a word. Pass `.{ unknown: .Ignore }` to `decode` to accept it.
@@ -233,6 +248,7 @@ would otherwise disappear without a word. Pass `.{ unknown: .Ignore }` to `decod
 A model written by hand refuses unknown keys only if it calls `hemawire.deny_unknown`.
 
 Tests: `repeated and unknown keys`, plus
+[`repeated keys, entries and columns follow the option in both modes`](../../toon/typed_tests.blood) for TOON,
 [`repeated keys survive a read and are refused by a write`](../../json/value_tests.blood) for the dynamic calls and
 [`an unknown field follows the option of each call`](../../json/typed_tests.blood) for manual models.
 

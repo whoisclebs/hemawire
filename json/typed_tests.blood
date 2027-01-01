@@ -130,3 +130,21 @@ test "a non-finite number is not written as null" {
     let .Err(err) = result else { assert false; return }
     assert err.kind == .Range && err.context.format == .Json
 }
+
+test "a repeated key follows the option of each call" {
+    let input = r#"{"id":1,"id":2}"#
+    assert decode<TypedReference>(input, .{ duplicates: .KeepFirst })?.id == 1
+    assert decode<TypedReference>(input, .{ duplicates: .KeepLast })?.id == 2
+    assert reference_error(input, DecodeOptions {}) is .Some(error) && error.kind == .DuplicateKey
+
+    // Nested objects and members the model never reads are resolved too.
+    let nested = r#"{"id":7,"extra":{"a":1,"a":2},"id":9007199254740993}"#
+    assert decode<TypedReference>(nested, .{ duplicates: .KeepLast })?.id == 9007199254740993
+
+    // A discarded value is still parsed.
+    let broken = try decode<TypedReference>(r#"{"id":1,"id":}"#, .{ duplicates: .KeepFirst })
+    assert broken is .Err(err) && err.kind == .Syntax
+
+    let map = decode<std.Map<str, u64>>(r#"{"b":1,"a":2,"b":3}"#, .{ duplicates: .KeepLast })?
+    assert encode<std.Map<str, u64>>(map)? == r#"{"b":3,"a":2}"#
+}

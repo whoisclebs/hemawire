@@ -14,6 +14,11 @@ pub struct Position {
 @derive(Copy, Eq, Show)
 pub enum UnknownFields { Reject, Ignore }
 
+/// What reading does with a key that appears twice. `.KeepFirst` and `.KeepLast` go by the order of
+/// the document.
+@derive(Copy, Eq, Show)
+pub enum DuplicateKeys { Reject, KeepFirst, KeepLast }
+
 /// The location of the current value and the options that travel with it.
 /// A child never inherits its parent's coordinates.
 @derive(Eq, Show)
@@ -22,18 +27,19 @@ pub struct Context {
     pub segments: Vec<Segment> = []
     pub position: Option<Position> = .None
     pub unknown: UnknownFields = .Reject
+    pub duplicates: DuplicateKeys = .Reject
 }
 
 pub fn Context.field(ctx: Context, name: str) -> Context {
     let segments = ctx.segments.clone()
     segments.push(.Field(name.clone()))
-    Context { format: ctx.format, segments, unknown: ctx.unknown }
+    Context { format: ctx.format, segments, unknown: ctx.unknown, duplicates: ctx.duplicates }
 }
 
 pub fn Context.index(ctx: Context, index: u64) -> Context {
     let segments = ctx.segments.clone()
     segments.push(.Index(index))
-    Context { format: ctx.format, segments, unknown: ctx.unknown }
+    Context { format: ctx.format, segments, unknown: ctx.unknown, duplicates: ctx.duplicates }
 }
 
 pub fn Context.at(ctx: Context, line: u64, column: u64) -> Context

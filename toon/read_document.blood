@@ -12,6 +12,7 @@ struct Located {
 struct Reader {
     lines: Vec<Line>
     strict: bool
+    duplicates: hemawire.DuplicateKeys
     limits: hemawire.Limits
     at: u64
     spans: u64     // open header spans, inside which strict mode refuses blank lines
@@ -49,6 +50,7 @@ fn read_located(input: [u8], options: DecodeOptions) -> Located fails { hemawire
     let reader = Reader {
         lines: read_lines(input, options)?,
         strict: options.strict,
+        duplicates: options.duplicates,
         limits: options.limits,
         at: 0,
         spans: 0,
@@ -165,15 +167,60 @@ fn slot_of(slots: std.Map<str, u64>, key: str) -> Option<u64> {
     try { .Some(slots.get(key)?) } catch { std.NotFound { .. } => .None }
 }
 
-/// A repeated key fails in strict mode. Otherwise the last value wins in the place of the first (section 14.4).
+/// Whether a repeated key or column name fails.
+fn refuses_duplicates(reader: Reader) -> bool { reader.strict && reader.duplicates == .Reject }
+
+/// Removes the positions recorded below `value`, which is at `path` and about to be replaced, so that an error
+/// in the new value never points into the old one.
+fn forget(mut reader: Reader, value: std.json.Value, path: str) {
+    match value {
+        .List(items) => {
+            for i in 0..items.len() {
+                forget_at(mut reader, items[i], "$path[$i]")
+            }
+        },
+        .Object { keys, values } => {
+            for i in 0..keys.len() {
+                let suffix = field_suffix(keys[i])
+                forget_at(mut reader, values[i], "$path$suffix")
+            }
+        },
+        .Null => {},
+        .Bool(_) => {},
+        .Number(_) => {},
+        .Str(_) => {},
+    }
+}
+
+priv fn forget_at(mut reader: Reader, value: std.json.Value, path: str) {
+    forget(mut reader, value, path)
+    if reader.positions.contains(path) {
+        let _ = reader.positions.remove(path)
+    }
+}
+
+/// The path under which to record the positions of the member `key` that is about to be read. A value that
+/// `.KeepFirst` will discard gets none, and one that will be replaced loses those below it.
+fn member_parent(mut reader: Reader, members: Members, key: str, path: Option<str>) -> Option<str> {
+    let .Some(slot) = slot_of(members.slots, key) else { return path.clone() }
+    if reader.duplicates == .KeepFirst { return .None }
+    if path is .Some(parent) {
+        let suffix = field_suffix(key)
+        forget(mut reader, members.values[slot], "$parent$suffix")
+    }
+    path.clone()
+}
+
+/// A repeated key fails in strict mode under `.Reject`. Otherwise one value stays in the place of the first: the
+/// first under `.KeepFirst`, and else the last (section 14.4).
 fn add_member(mut members: Members, reader: Reader, key: str, move value: std.json.Value, line: u64, column: u64)
     fails { hemawire.Error } {
     let known: Option<u64> = slot_of(members.slots, key)
     if known is .Some(slot) {
-        if reader.strict {
+        if refuses_duplicates(reader) {
             fail reader_error(reader, .DuplicateKey, [.Field(key.clone())], line, column, "one field", "duplicate")
         }
-        members.values[slot] = move value
+        if reader.duplicates != .KeepFirst { members.values[slot] = move value }
         return
     }
     if members.keys.len() >= reader.limits.max_members {
@@ -293,7 +340,8 @@ priv fn read_array_field(mut reader: Reader, mut members: Members, line: Line, p
         fail reader_error(reader, .Syntax, [], line.number, line.column, "a key before [", "a keyless header")
     }
     let name = key_at(reader, key, line.number)?
-    let below = record(mut reader, path, field_suffix(name), line.number, key.column)
+    let parent = member_parent(mut reader, members, name, path)
+    let below = record(mut reader, parent, field_suffix(name), line.number, key.column)
     reader.segments.push(.Field(name.clone()))
     let value = read_array(mut reader, header, line, below, nesting + 1)?
     close_scope(mut reader)
@@ -314,7 +362,8 @@ fn read_field(mut reader: Reader, mut members: Members, line: Line, path: Option
     let name = key_at(reader, key, line.number)?
     let rest = token(line, colon + 1, line.content.len())
     let column = if rest.text.is_empty() { key.column } else { rest.column }
-    let below = record(mut reader, path, field_suffix(name), line.number, column)
+    let parent = member_parent(mut reader, members, name, path)
+    let below = record(mut reader, parent, field_suffix(name), line.number, column)
     let value = if rest.text.is_empty() {
         reader.segments.push(.Field(name.clone()))
         let child = read_object(mut reader, child_depth(reader, line.depth), nesting + 1, below, line.number, column)?

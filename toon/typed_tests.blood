@@ -72,3 +72,57 @@ test "a reader error passes through with its own position" {
     assert error.kind == .Syntax
     assert error.context.position == .Some(hemawire.Position { line: 1, column: 1 })
 }
+
+priv fn pick(policy: hemawire.DuplicateKeys, strict: bool, input: str) -> str fails { hemawire.Error } {
+    let value = decode_value(input, .{ duplicates: policy, strict: strict })?
+    value.encode()
+}
+
+test "repeated keys, entries and columns follow the option in both modes" {
+    let members = "a: 1\nb: 2\na: 3"
+    let entries = "m[2:]{v}:\n  k: 1\n  k: 2"
+    let columns = "t[1]{a,b,a}:\n  1,2,3"
+    let groups = "t[1]{g{x},g{x}}:\n  1,2"
+    for strict in [true, false] {
+        assert pick(.KeepFirst, strict, members)? == r#"{"a":1,"b":2}"#
+        assert pick(.KeepLast, strict, members)? == r#"{"a":3,"b":2}"#
+        assert pick(.KeepFirst, strict, entries)? == r#"{"m":{"k":{"v":1}}}"#
+        assert pick(.KeepLast, strict, entries)? == r#"{"m":{"k":{"v":2}}}"#
+        assert pick(.KeepFirst, strict, columns)? == r#"{"t":[{"a":1,"b":2}]}"#
+        assert pick(.KeepLast, strict, columns)? == r#"{"t":[{"a":3,"b":2}]}"#
+        assert pick(.KeepFirst, strict, groups)? == r#"{"t":[{"g":{"x":1}}]}"#
+        assert pick(.KeepLast, strict, groups)? == r#"{"t":[{"g":{"x":2}}]}"#
+    }
+    // The default is unchanged: strict refuses, and the lenient read keeps the last value.
+    for input in [members.clone(), entries, columns, groups] {
+        let refused = try pick(.Reject, true, input)
+        assert refused is .Err(error) && error.kind == .DuplicateKey
+    }
+    assert pick(.Reject, false, members)? == r#"{"a":3,"b":2}"#
+}
+
+test "a model error points into the value that was kept" {
+    let input = "[1]:\n  - id: 1\n    name: a\n    id: bad"
+    let kept = decode<Vec<Item>>(input, .{ duplicates: .KeepFirst })?
+    assert kept[0].id == 1
+    let last = try decode<Vec<Item>>(input, .{ duplicates: .KeepLast })
+    assert last is .Err(error) && error.kind == .Type && error.context.position == .Some(hemawire.Position { line: 4, column: 9 })
+    let dropped = try decode<Vec<Item>>("[1]:\n  - id: bad\n    name: a\n    id: 1", .{ duplicates: .KeepFirst })
+    assert dropped is .Err(first) && first.context.position == .Some(hemawire.Position { line: 2, column: 9 })
+}
+
+test "a replaced object leaves no position behind" {
+    let input = "[1]{id,name,id}:\n  1,a,2"
+    assert decode<Vec<Item>>(input, .{ duplicates: .KeepFirst })?[0].id == 1
+    assert decode<Vec<Item>>(input, .{ duplicates: .KeepLast })?[0].id == 2
+
+    let replaced = "o:\n  id: 1\n  name: a\no:\n  name: b"
+    let read = try decode<std.Map<str, Item>>(replaced, .{ duplicates: .KeepLast })
+    let .Err(error) = read else {
+        assert false
+        return
+    }
+    assert error.kind == .Missing && error.context.path() == "$$.o.id"
+    // The missing field takes the position of its object, not of the field in the value that was replaced.
+    assert error.context.position == .Some(hemawire.Position { line: 4, column: 1 })
+}

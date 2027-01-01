@@ -38,6 +38,8 @@ pub struct Job {
 
 - A default replaces only a missing key. It is the field's own declared default, so no attribute asks for it.
 - Each field has one alias at most. The name and the alias together count as two assignments, reported on the name.
+- `duplicates`, an option of each decode call, can keep the first or the last of two assignments instead of failing
+  with `DuplicateKey`. See the [guide](guide/README.md#repeated-and-unknown-keys).
 - An error inside a value read through an alias names the alias, which is what the input contains.
 - Unknown keys are refused. `UnknownFields.Ignore`, an option of each decode call, ignores them.
 - A value that is not an object is refused under both options.
