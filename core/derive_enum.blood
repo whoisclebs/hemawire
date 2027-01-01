@@ -9,6 +9,7 @@ priv fn derive_enum(s: std.meta.Schema, variants: Vec<std.meta.Variant>) -> std.
     std.meta.check_target_non_generic(s, trait_path)?
     let target_path = std.meta.def_info(s, s.target).path
 
+    let rule = rename_rule(s)?
     let wire_names: Vec<str> = []
     // Every accepted spelling, and the position of the variant it belongs to.
     let spellings: Vec<str> = []
@@ -24,7 +25,10 @@ priv fn derive_enum(s: std.meta.Schema, variants: Vec<std.meta.Variant>) -> std.
         if std.meta.has_attr(v.attrs, "skip")? || std.meta.has_attr(v.attrs, "omit_none")? {
             fail std.meta.Refused { field: v.name.clone(), reason: "variant `${v.name}` accepts only `rename` and `alias`" }
         }
-        let wire_name = std.meta.attr_str(v.attrs, "rename", v.name)?
+        if std.meta.has_attr(v.attrs, "rename_all")? {
+            fail std.meta.Refused { field: v.name.clone(), reason: "`rename_all` goes on the enum, not on the variant `${v.name}`" }
+        }
+        let wire_name = external_name(v.attrs, v.name, rule)?
         if wire_name == "" {
             fail std.meta.Refused { field: v.name.clone(), reason: "rename must not be empty" }
         }

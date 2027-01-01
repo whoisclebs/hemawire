@@ -1,0 +1,46 @@
+namespace policy_consumer
+
+@hemawire.Model(rename_all: "camelCase")
+@derive(hemawire.Model)
+pub struct Camel {
+    pub user_id: u64
+    @hemawire.Model(rename: "e_mail", alias: "mail_address")
+    pub email_address: str
+    pub HTTPCode: u64
+    pub sha256_sum: Option<str>
+    pub type_: Option<str>
+    pub nested_value: Option<Plain>
+    pub retry_count: u64 = 3
+}
+
+/// A rule does not reach the models inside a renamed one.
+@derive(hemawire.Model)
+pub struct Plain {
+    pub inner_name: str
+}
+
+@hemawire.Model(rename_all: "PascalCase")
+@derive(hemawire.Model)
+pub struct Pascal {
+    pub user_id: u64
+}
+
+@hemawire.Model(rename_all: "kebab-case")
+@derive(hemawire.Model)
+pub struct Kebab {
+    pub user_id: u64
+}
+
+@hemawire.Model(rename_all: "SCREAMING_SNAKE_CASE")
+@derive(hemawire.Model)
+pub struct Screaming {
+    pub userId: u64
+}
+
+@hemawire.Model(rename_all: "snake_case")
+@derive(hemawire.Model)
+pub enum Stage {
+    InReview,
+    @hemawire.Model(rename: "DONE", alias: "Closed")
+    Done,
+}
