@@ -1,0 +1,14 @@
+Package {
+    name: "toon_probe_v44"
+    caps: []
+    toolchain: "0.0.30"
+    deps: [
+        Dep {
+            name: "toon"
+            source: .Git {
+                url: "https://github.com/davidbasilefilho/toon-blood.git"
+                rev: "eb945b8690ad6e22d0ce70709af8184fc415ddce"
+            }
+        }
+    ]
+}

@@ -1,0 +1,12 @@
+Lock {
+  deps: [
+    LockedDep {
+      name: "toon"
+      url: "https://github.com/jimmystridh/toon-blood.git"
+      version: "0.1.0"
+      commit: "3f65f17dd742bf3b6c63c62c9737a6adc29b6c0f"
+      hash: "blake3:d1dbd991cd8e0750b3d019a5fbc880daba670d5b6a04b83d6546215e3abeebf1"
+      caps: [.Env, .Fs, .Stdio]
+    }
+  ]
+}

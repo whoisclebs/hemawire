@@ -1,0 +1,35 @@
+namespace toon_probe_v44
+
+// davidbasilefilho/toon-blood 0.1.0 (TOON 4.4). These tests pin what the package does today.
+
+const TABLE: str = "[1]{id}:\n  9007199254740993"
+
+test "the Value API has already rounded the ID" {
+    let value = toon.decode(TABLE)?
+    let .Array(rows) = value else { assert false; return }
+    let .Object(fields) = rows[0].clone() else { assert false; return }
+    let values: [toon.Value] = fields.values_view()
+    let .Number(id) = values[0].clone() else { assert false; return }
+    assert id == 9007199254740992.0
+}
+
+test "the Event API gives the same f64, with no token and no position" {
+    let decoder = toon.Decoder.new()
+    decoder.push(std.bytes.of_str(TABLE))
+    decoder.finish()
+    let seen = false
+    while decoder.next()? is .Some(event) {
+        if event is .Number(x) {
+            assert x == 9007199254740992.0
+            seen = true
+        }
+    }
+    assert seen
+}
+
+test "a short row reports its line but no column, path or row index" {
+    let result = try toon.decode("[1]{id,total}:\n  1")
+    let .Err(err) = result else { assert false; return }
+    assert err.line == 2
+    assert err.message == "fewer cells than the header has fields"
+}

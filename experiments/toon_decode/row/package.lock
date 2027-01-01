@@ -1,0 +1,12 @@
+Lock {
+  deps: [
+    LockedDep {
+      name: "hemawire"
+      url: "https://github.com/whoisclebs/hemawire.git"
+      version: "0.0.0"
+      commit: "5cc3dc9230cc75f61f7120a73ca17159009bb86343a1b98617471d9783b6be4a"
+      hash: "blake3:2baecc624c7ff38faf84e19b95f2533c574d56bbfb04f48907d4c3b251a3922a"
+      path: "core"
+    }
+  ]
+}

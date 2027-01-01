@@ -1,0 +1,75 @@
+namespace toon_row
+
+// Expected lines, columns and digits are literals counted by hand from the synthetic input.
+
+test "example 1: a large ID keeps every digit and each cell has a position" {
+    let rows = read_table("[2]{id,customer,total_cents}:\n  9007199254740993,\"Ana, Silva\",1990\n  42,João,abc")?
+    assert rows.len() == 2
+
+    let .Object { values, .. } = rows[0].value.clone() else { assert false; return }
+    assert values[0] == .Number(std.json.Number { text: "9007199254740993" })
+    assert values[1] == .Str("Ana, Silva")
+    assert hemawire.from_value<u64>(values[0], rows[0].cells[0])? == 9007199254740993
+
+    let bad = rows[1].cells[2].clone()
+    assert bad.path() == "$$[1].total_cents"
+    assert bad.position == .Some(hemawire.Position { line: 3, column: 12 })
+
+    let .Object { values: second, .. } = rows[1].value.clone() else { assert false; return }
+    let result = try hemawire.from_value<u64>(second[2], bad)
+    let .Err(err) = result else { assert false; return }
+    assert err.kind == .Type
+    assert err.context.position == .Some(hemawire.Position { line: 3, column: 12 })
+}
+
+test "example 2: a missing cell has a path, a line and a column" {
+    // "  42,João" is 10 bytes long, because "ã" takes two.
+    let result = try read_table("[2]{id,customer,total_cents}:\n  9007199254740993,\"Ana, Silva\",1990\n  42,João")
+    let .Err(failure) = result else { assert false; return }
+    assert failure.reason == .MissingCell
+    assert failure.context.path() == "$$[1].total_cents"
+    assert failure.context.position == .Some(hemawire.Position { line: 3, column: 11 })
+}
+
+test "an empty cell is present, a fourth one is extra" {
+    let rows = read_table("[1]{id,customer,total_cents}:\n  42,João,")?
+    let .Object { values, .. } = rows[0].value.clone() else { assert false; return }
+    assert values[2] == .Str("")
+
+    let result = try read_table("[1]{id,customer}:\n  42,João,7")
+    let .Err(failure) = result else { assert false; return }
+    assert failure.reason == .ExtraCell
+    assert failure.context.position == .Some(hemawire.Position { line: 2, column: 12 })
+}
+
+test "comments, blank lines and CRLF do not shift the reported line" {
+    let rows = read_table("# orders\r\n\r\n[1]{id}:\r\n# first\r\n  18446744073709551615\r\n")?
+    assert rows[0].cells[0].position == .Some(hemawire.Position { line: 5, column: 3 })
+    let .Object { values, .. } = rows[0].value.clone() else { assert false; return }
+    assert hemawire.from_value<u64>(values[0], rows[0].cells[0])? == 18446744073709551615
+}
+
+test "an ID past u64 is a range error at its cell, and 007 stays text" {
+    let rows = read_table("[1]{id,code}:\n  18446744073709551616,007")?
+    let .Object { values, .. } = rows[0].value.clone() else { assert false; return }
+    assert values[1] == .Str("007")
+    let result = try hemawire.from_value<u64>(values[0], rows[0].cells[0])
+    let .Err(err) = result else { assert false; return }
+    assert err.kind == .Range
+}
+
+test "the declared count is checked and never trusted" {
+    let result = try read_table("[18446744073709551615]{id}:\n  1")
+    let .Err(failure) = result else { assert false; return }
+    assert failure.reason == .RowCount
+}
+
+// A limit for A1: `required` builds the child context itself, and `Context.field` drops coordinates.
+test "the core's required helper loses the cell position" {
+    let rows = read_table("[1]{id}:\n  abc")?
+    let row = hemawire.Context { format: .Toon }.index(0)
+    let result = try hemawire.required<u64>(rows[0].value, "id", row)
+    let .Err(err) = result else { assert false; return }
+    assert err.context.path() == "$$[0].id"
+    assert err.context.position == .None
+}

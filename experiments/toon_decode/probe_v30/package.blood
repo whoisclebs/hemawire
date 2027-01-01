@@ -1,0 +1,15 @@
+Package {
+    name: "toon_probe_v30"
+    caps: [.Env, .Stdio, .Fs] // the dependency ships a CLI `main` that needs them
+    toolchain: "0.0.30"
+    deps: [
+        Dep {
+            name: "toon"
+            caps: [.Env, .Stdio, .Fs]
+            source: .Git {
+                url: "https://github.com/jimmystridh/toon-blood.git"
+                rev: "3f65f17dd742bf3b6c63c62c9737a6adc29b6c0f"
+            }
+        }
+    ]
+}
