@@ -1,0 +1,6 @@
+// Gate A5. Not a workspace member: checks.sh assembles it.
+Package {
+    name: "rc_checks"
+    caps: []
+    deps: [Dep { name: "hemawire", source: .Path { path: "../core" } }, Dep { name: "hemawire_json", source: .Path { path: "../json" } }, Dep { name: "hemawire_toon", source: .Path { path: "../toon" } }]
+}

@@ -1,0 +1,64 @@
+name: Release candidate
+
+# Gate A5. Read-only: no secrets, no credentials and nothing is published.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: candidate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install native and WebAssembly link tools
+        run: sudo apt-get update && sudo apt-get install -y clang lld
+      - name: Install pinned Blood compiler
+        run: ci/install-blood.sh
+      - name: Run every mandatory check on a clean clone
+        run: qa/gates/rc/run.sh
+      - name: Show the manifest in the job summary
+        if: always()
+        run: if [[ -f build/rc/manifest.md ]]; then cat build/rc/manifest.md >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Keep the manifest and the logs
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-candidate
+          path: build/rc/
+          if-no-files-found: error
+
+  platforms:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm, macos-14]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install native link tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y clang lld
+      - name: Install pinned Blood compiler
+        run: qa/gates/rc/install-blood.sh
+      - name: Run the package tests and the order samples
+        run: |
+          blood pkg fetch
+          blood test --frozen
+          blood test --engine native --frozen
+          qa/gates/smoke/run.sh

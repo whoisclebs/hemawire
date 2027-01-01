@@ -1,0 +1,31 @@
+/// Gate A5: the typed calls of both adapters, in a Wasm module with no host imports.
+/// `main` returns 0, or the number of the first check that fails.
+namespace rc_wasm
+
+@derive(hemawire.Model)
+pub struct Order {
+    pub id: u64
+    pub customer: str
+    pub total_cents: u64
+}
+
+pub fn main() -> u8 {
+    try { check()? } catch { hemawire.Error { .. } => 100 }
+}
+
+priv fn check() -> u8 fails { hemawire.Error } {
+    let json = r#"[{"id":9007199254740993,"customer":"Ana, Silva","total_cents":1990}]"#
+    let toon = "[1]{id,customer,total_cents}:\n  9007199254740993,\"Ana, Silva\",1990"
+
+    let from_json = hemawire_json.decode<Vec<Order>>(json)?
+    if from_json[0].id != 9007199254740993 { return 1 }
+    if hemawire_toon.encode<Vec<Order>>(from_json)? != toon { return 2 }
+    let from_toon = hemawire_toon.decode<Vec<Order>>(toon)?
+    if hemawire_json.encode<Vec<Order>>(from_toon)? != json { return 3 }
+
+    let bad: std.Result<Vec<Order>, hemawire.Error> =
+        try hemawire_toon.decode<Vec<Order>>("[1]{id,customer,total_cents}:\n  1,Ana,abc")
+    let .Err(error) = bad else { return 4 }
+    if error.kind != .Type || error.context.position == .None { return 5 }
+    0
+}
