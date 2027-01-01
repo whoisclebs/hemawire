@@ -1,0 +1,39 @@
+namespace hemawire_toon
+
+test "the defaults are strict, two spaces and unknown fields rejected" {
+    let options = DecodeOptions {}
+    assert options.strict && options.indent == 2
+    assert options.unknown == .Reject
+    assert options.limits == hemawire.Limits {}
+}
+
+test "options reach line preparation" {
+    let lines = read_lines(std.bytes.of_str("a:\n    b: 1"), DecodeOptions { indent: 4 })?
+    assert lines.len() == 2 && lines[1].depth == 1
+
+    let result = try read_lines(std.bytes.of_str("a:\n b: 1"), DecodeOptions {})
+    assert result.is_err()
+    let lenient = read_lines(std.bytes.of_str("a:\n b: 1"), DecodeOptions { strict: false })?
+    assert lenient[1].depth == 0
+}
+
+test "an input above max_bytes is refused before it is decoded" {
+    let limits = hemawire.Limits { max_bytes: 4 }
+    let exact = read_lines(std.bytes.of_str("a: 1"), DecodeOptions { limits })?
+    assert exact.len() == 1
+
+    // The fifth byte is not UTF-8. The size is what gets reported.
+    let input: Vec<u8> = std.bytes.of_str("a: 1")
+    input.push(0xFF)
+    let result = try read_lines(input, DecodeOptions { limits })
+    let .Err(err) = result else { assert false; return }
+    assert err.kind == .Limit && err.context.format == .Toon
+    assert err.expected == "at most 4 bytes"
+}
+
+test "a depth setting above 128 is refused" {
+    let limits = hemawire.Limits { max_depth: 129 }
+    let result = try read_lines(std.bytes.of_str("a: 1"), DecodeOptions { limits })
+    let .Err(err) = result else { assert false; return }
+    assert err.kind == .Limit
+}

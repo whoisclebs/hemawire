@@ -1,0 +1,272 @@
+/// Line preparation and tokens for the TOON 4.4 reader. Nothing here interprets structure: headers, rows and scopes
+/// belong to the document reader. Lines and byte columns count from 1 in the original text.
+namespace hemawire_toon
+
+/// One line that survived preparation. Comment lines are gone, blank lines stay so the reader can refuse them inside
+/// a header span (section 12).
+@derive(Eq, Show)
+struct Line {
+    number: u64
+    depth: u64
+    column: u64   // of the first content byte
+    content: str  // without indentation and trailing spaces
+    blank: bool
+}
+
+/// A token without its surrounding spaces. Quotes and escapes are still in `text`.
+@derive(Eq, Show)
+struct Token {
+    text: str
+    column: u64
+}
+
+priv fn scan_error(ctx: hemawire.Context, line: u64, column: u64, expected: str, found: str) -> hemawire.Error {
+    hemawire.Error {
+        kind: .Syntax,
+        context: ctx.at(line, column),
+        expected: expected.clone(),
+        found: found.clone(),
+    }
+}
+
+priv fn toon_root() -> hemawire.Context { hemawire.Context { format: .Toon } }
+
+/// Byte input must be well-formed UTF-8. Nothing is replaced with U+FFFD (section 4).
+fn utf8_text(input: [u8]) -> str fails { hemawire.Error } {
+    let bytes = std.bytes.Bytes.with_capacity(input.len())
+    bytes.push_bytes(input)
+    match try bytes.to_str() {
+        .Ok(text) => text.clone(),
+        .Err(bad) => {
+            let line: u64 = 1
+            let start: u64 = 0
+            for i in 0..bad.at {
+                if input[i] == '\n' {
+                    line += 1
+                    start = i + 1
+                }
+            }
+            fail scan_error(toon_root(), line, bad.at - start + 1, "UTF-8", "ill-formed bytes")
+        },
+    }
+}
+
+/// The preparation of section 12, in its order: byte order mark, LF, one CR, trailing spaces, comment lines, blank
+/// lines. Then the indentation of each remaining line. A byte order mark is not counted in columns.
+fn prepare_lines(input: str, indent: u64, strict: bool) -> Vec<Line> fails { hemawire.Error } {
+    if indent == 0 {
+        fail scan_error(toon_root(), 1, 1, "indent of at least 1", "0")
+    }
+    let text = if input.starts_with("\u{FEFF}") { input[3..input.len()].clone() } else { input.clone() }
+    let lines: Vec<Line> = []
+    let number: u64 = 0
+    for raw in text.split("\n") {
+        number += 1
+        let bytes: [u8] = raw
+        let end = bytes.len()
+        if end > 0 && bytes[end - 1] == '\r' { end -= 1 }
+        while end > 0 && bytes[end - 1] == ' ' { end -= 1 }
+
+        let spaces: u64 = 0
+        while spaces < end && bytes[spaces] == ' ' { spaces += 1 }
+        if spaces < end && bytes[spaces] == '#' { continue }
+
+        let start = spaces
+        let tabs: u64 = 0
+        while start < end && (bytes[start] == ' ' || bytes[start] == '\t') {
+            if bytes[start] == '\t' { tabs += 1 }
+            start += 1
+        }
+        // In strict mode a line of tabs is indentation to refuse. Otherwise it is blank (section 14.4).
+        let blank = end == 0 || (!strict && start == end)
+        let depth: u64 = 0
+        if !blank {
+            if strict {
+                if tabs > 0 {
+                    fail scan_error(toon_root(), number, spaces + 1, "spaces for indentation", "tab")
+                }
+                if start % indent != 0 {
+                    fail scan_error(toon_root(), number, 1, "indentation in multiples of $indent", "$start spaces")
+                }
+            }
+            depth = tabs + (start - tabs) / indent
+        }
+        lines.push(Line {
+            number,
+            depth,
+            column: start + 1,
+            content: raw[start..(if blank { start } else { end })].clone(),
+            blank,
+        })
+    }
+    lines
+}
+
+/// The first `target` byte outside quoted spans, from byte `from` on. A span without a closing quote runs to the end
+/// (section 5.2).
+fn find_unquoted(content: str, from: u64, target: u8) -> Option<u64> {
+    let bytes: [u8] = content
+    let at = from
+    let quoted = false
+    while at < bytes.len() {
+        let b = bytes[at]
+        if !quoted && b == target { return .Some(at) }
+        if b == '"' { quoted = !quoted }
+        else if quoted && b == '\\' { at += 1 }
+        at += 1
+    }
+    .None
+}
+
+/// The token in bytes `from..to` of `line`, trimmed of spaces only.
+fn token(line: Line, from: u64, to: u64) -> Token
+    requires from <= to && to <= line.content.len() {
+    let bytes: [u8] = line.content
+    let first = from
+    let last = to
+    while first < last && bytes[first] == ' ' { first += 1 }
+    while last > first && bytes[last - 1] == ' ' { last -= 1 }
+    Token { text: line.content[first..last].clone(), column: line.column + first }
+}
+
+/// Splits the content of `line` from byte `from` on at each `delimiter` outside quotes. Empty tokens are kept
+/// (section 11.2).
+fn split_tokens(line: Line, from: u64, delimiter: u8) -> Vec<Token>
+    requires from <= line.content.len() {
+    let tokens: Vec<Token> = []
+    let start = from
+    while find_unquoted(line.content, start, delimiter) is .Some(at) {
+        tokens.push(token(line, start, at))
+        start = at + 1
+    }
+    tokens.push(token(line, start, line.content.len()))
+    tokens
+}
+
+priv fn hex_value(b: u8) -> Option<u32> {
+    if b >= '0' && b <= '9' { return .Some((b - '0').to_u32()) }
+    if b >= 'a' && b <= 'f' { return .Some((b - 'a').to_u32() + 10) }
+    if b >= 'A' && b <= 'F' { return .Some((b - 'A').to_u32() + 10) }
+    .None
+}
+
+/// `code` is a BMP scalar value, so it takes at most three bytes.
+priv fn push_bmp(mut out: std.bytes.Bytes, code: u32)
+    requires code <= 0xFFFF {
+    if code < 0x80 {
+        out.push_byte(code.to_u8())
+    } else if code < 0x800 {
+        out.push_byte((0xC0 + code / 64).to_u8())
+        out.push_byte((0x80 + code % 64).to_u8())
+    } else {
+        out.push_byte((0xE0 + code / 4096).to_u8())
+        out.push_byte((0x80 + (code / 64) % 64).to_u8())
+        out.push_byte((0x80 + code % 64).to_u8())
+    }
+}
+
+/// The text of a token that starts with `"`, with the escapes of section 7.1. The closing quote must be the last
+/// byte. An invalid escape is reported at its backslash.
+fn unquote(quoted: Token, line: u64, ctx: hemawire.Context) -> str fails { hemawire.Error } {
+    let bytes: [u8] = quoted.text
+    let out = std.bytes.Bytes.new()
+    let at: u64 = 1
+    while at < bytes.len() {
+        let b = bytes[at]
+        if b == '"' {
+            if at + 1 != bytes.len() {
+                fail scan_error(ctx, line, quoted.column + at + 1, "end of the quoted token", "more bytes")
+            }
+            match try out.to_str() {
+                .Ok(text) => { return text.clone() },
+                .Err(_) => fail scan_error(ctx, line, quoted.column, "UTF-8", "ill-formed bytes"),
+            }
+        }
+        if b != '\\' {
+            out.push_byte(b)
+            at += 1
+            continue
+        }
+        let column = quoted.column + at
+        if at + 1 >= bytes.len() { break }
+        let escape = bytes[at + 1]
+        at += 2
+        if escape == '"' || escape == '\\' { out.push_byte(escape) }
+        else if escape == 'n' { out.push_byte('\n') }
+        else if escape == 'r' { out.push_byte('\r') }
+        else if escape == 't' { out.push_byte('\t') }
+        else if escape == 'u' {
+            let code: u32 = 0
+            for i in 0..4 {
+                let digit: Option<u32> = if at + i < bytes.len() { hex_value(bytes[at + i]) } else { .None }
+                let .Some(value) = digit else {
+                    fail scan_error(ctx, line, column, "four hex digits", "invalid escape")
+                }
+                code = code * 16 + value
+            }
+            if code >= 0xD800 && code <= 0xDFFF {
+                fail scan_error(ctx, line, column, "a scalar value", "surrogate escape")
+            }
+            push_bmp(mut out, code)
+            at += 4
+        } else {
+            fail scan_error(ctx, line, column, "a TOON escape", "invalid escape")
+        }
+    }
+    fail scan_error(ctx, line, quoted.column, "closing quote", "unterminated string")
+}
+
+/// A key or field name. An unquoted one is taken literally (section 7.4).
+fn key_text(key: Token, line: u64, ctx: hemawire.Context) -> str fails { hemawire.Error } {
+    if key.text.starts_with("\"") { unquote(key, line, ctx)? } else { key.text.clone() }
+}
+
+/// Advances over ASCII digits and returns how many there were.
+priv fn digits(bytes: [u8], mut at: u64) -> u64 {
+    let start = at
+    while at < bytes.len() && bytes[at] >= '0' && bytes[at] <= '9' { at += 1 }
+    at - start
+}
+
+/// The number grammar of RFC 8259, which is also TOON's (section 4).
+priv fn is_number(text: str) -> bool {
+    let bytes: [u8] = text
+    let at: u64 = 0
+    if at < bytes.len() && bytes[at] == '-' { at += 1 }
+    let whole = at
+    let count = digits(bytes, mut at)
+    if count == 0 || (count > 1 && bytes[whole] == '0') { return false }
+    if at < bytes.len() && bytes[at] == '.' {
+        at += 1
+        if digits(bytes, mut at) == 0 { return false }
+    }
+    if at < bytes.len() && (bytes[at] == 'e' || bytes[at] == 'E') {
+        at += 1
+        if at < bytes.len() && (bytes[at] == '+' || bytes[at] == '-') { at += 1 }
+        if digits(bytes, mut at) == 0 { return false }
+    }
+    at == bytes.len()
+}
+
+priv fn is_negative_zero(number: str) -> bool {
+    if !number.starts_with("-") { return false }
+    let bytes: [u8] = number
+    for i in 1..bytes.len() {
+        let b = bytes[i]
+        if b == 'e' || b == 'E' { break }
+        if b >= '1' && b <= '9' { return false }
+    }
+    true
+}
+
+/// A value token. A number keeps the source's own digits and is never converted, except that a negative zero becomes
+/// `0` (TOON 4.4 section 4).
+fn scalar(value: Token, line: u64, ctx: hemawire.Context) -> std.json.Value fails { hemawire.Error } {
+    if value.text.starts_with("\"") { return .Str(unquote(value, line, ctx)?) }
+    if value.text == "null" { return .Null }
+    if value.text == "true" { return .Bool(true) }
+    if value.text == "false" { return .Bool(false) }
+    if !is_number(value.text) { return .Str(value.text.clone()) }
+    let text = if is_negative_zero(value.text) { "0" } else { value.text.clone() }
+    .Number(std.json.Number { text })
+}
