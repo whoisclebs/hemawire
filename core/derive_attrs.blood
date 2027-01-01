@@ -6,4 +6,10 @@ pub struct Attrs {
     /// The external name. Empty means "not written": an explicit empty string is refused,
     /// because the deriver sees the written argument rather than this default.
     rename: str = "",
+    /// A second name accepted when reading. It is never written. Empty means "not written".
+    alias: str = "",
+    /// Never read or write the field. It takes its declared default, which is required.
+    skip: bool = false,
+    /// Leave the key out when an `Option` field is `None`, instead of writing `null`.
+    omit_none: bool = false,
 }

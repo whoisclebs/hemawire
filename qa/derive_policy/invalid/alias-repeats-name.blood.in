@@ -1,0 +1,2 @@
+    @hemawire.Model(alias: "id")
+    pub id: u64
