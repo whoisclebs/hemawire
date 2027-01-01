@@ -14,7 +14,7 @@ pub fn from_value<T: Model>(value: std.json.Value, ctx: Context) -> T from {} fa
     Model.from_value(value, ctx)?
 }
 
-fn type_name(value: std.json.Value) -> str {
+priv fn type_name(value: std.json.Value) -> str {
     match value {
         .Null => "null",
         .Bool(_) => "bool",
