@@ -28,14 +28,15 @@ conformance to JSON or TOON as a whole. The [guide](../guide/README.md) explains
 
 ## Conformance suites
 
-These counts are the ones recorded in [gate 02](../gates/02.md). A pending case has not been run successfully.
+The TOON counts are the ones recorded in [gate 02](../gates/02.md), and the JSON counts come from the
+[JSONTestSuite report](../../qa/json/report.md). A pending case has not been run successfully.
 
 | Suite | Result | Still to do |
 | --- | --- | --- |
 | TOON encode | 160 pass, 0 fail, 0 pending | Choosing the output form ([#29](https://github.com/whoisclebs/hemawire/issues/29)) |
 | TOON decode, values | 132 pass, 0 fail, 114 pending | [#31](https://github.com/whoisclebs/hemawire/issues/31) |
 | TOON decode, errors | 83 pass, 0 fail, 75 pending | [#31](https://github.com/whoisclebs/hemawire/issues/31) |
-| JSONTestSuite | 95 accept and 188 reject pass, 35 implementation-defined | Review of the full set ([#30](https://github.com/whoisclebs/hemawire/issues/30)) |
+| JSONTestSuite | 95 of 95 accept and 188 of 188 reject pass. Of 35 implementation-defined cases, 10 are accepted and 25 rejected | |
 
 ## Platforms
 
