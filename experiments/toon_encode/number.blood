@@ -1,0 +1,68 @@
+/// Canonical TOON 4.4 (section 2) text of a JSON number, computed on its digits only.
+namespace toon_encode
+
+/// `.None` when `text` is not a JSON number or its exponent does not fit `i64`.
+pub fn canonical_number(text: str) -> Option<str> {
+    if !is_json_number(text) { return .None }
+    let negative = text.starts_with("-")
+    let body = text[(if negative { 1 } else { 0 })..].clone()
+    let mark = body.find("e") ?? body.find("E") ?? body.len()
+    let exponent: i64 = 0
+    if mark < body.len() {
+        let raw = body[(mark + 1)..].clone()
+        let signless = if raw.starts_with("+") { raw[1..].clone() } else { raw }
+        let attempt: Option<i64> = try { std.num.parse_i64(signless)? }
+        let .Some(parsed) = attempt else { return .None }
+        // Far beyond any real document, and small enough for the sums below.
+        if parsed > 1_000_000_000 || parsed < -1_000_000_000 { return .None }
+        exponent = parsed
+    }
+    let mantissa = body[..mark].clone()
+    let dot = mantissa.find(".") ?? mantissa.len()
+    let digits = mantissa.replace(".", "")
+    // The value is 0.d1d2d3... times ten to the `point`.
+    let point = dot.to_i64() + exponent
+    let first: u64 = 0
+    while first < digits.len() && digits.byte(first) == '0' { first += 1 }
+    if first == digits.len() { return .Some("0") }
+    point -= first.to_i64()
+    let last = digits.len()
+    while digits.byte(last - 1) == '0' { last -= 1 }
+    let sig = digits[first..last].clone()
+    let count = sig.len().to_i64()
+    let out = if negative { "-" } else { "" }
+    if point < -5 || point > 21 {
+        out.push(sig[..1])
+        if count > 1 {
+            out.push(".")
+            out.push(sig[1..])
+        }
+        out.push("e")
+        let power = point - 1
+        if power > 0 { out.push("+") }
+        out.push("$power")
+    } else if point <= 0 {
+        out.push("0.")
+        out.push(std.text.repeat("0", (-point).to_u64()))
+        out.push(sig)
+    } else if point >= count {
+        out.push(sig)
+        out.push(std.text.repeat("0", (point - count).to_u64()))
+    } else {
+        out.push(sig[..point.to_u64()])
+        out.push(".")
+        out.push(sig[point.to_u64()..])
+    }
+    .Some(out)
+}
+
+priv fn is_json_number(text: str) -> bool {
+    let parsed = try { parse_dom(text)? }
+    parsed is .Ok(.Number { .. })
+}
+
+/// The ordered DOM of a JSON text, with numbers as written.
+pub fn parse_dom(text: str) -> std.json.Value fails { std.json.Bad } {
+    let bytes: [u8] = text
+    std.json.Value.parse_bytes(bytes)?
+}

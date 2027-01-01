@@ -1,0 +1,15 @@
+Package {
+    name: "toon_encode_experiment"
+    caps: []
+    test_caps: [.Fs]
+    deps: [
+        Dep {
+            name: "toon"
+            source: .Git {
+                url: "https://github.com/davidbasilefilho/toon-blood.git"
+                rev: "eb945b8690ad6e22d0ce70709af8184fc415ddce"
+            }
+            caps: []
+        }
+    ]
+}
