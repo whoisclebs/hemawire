@@ -1,0 +1,114 @@
+namespace hemawire_toon
+
+// Expected bytes are written by hand from TOON 4.4 sections 2, 7 and 11.
+
+priv fn text(value: str, delimiter: Delimiter) -> str fails { hemawire.Error } {
+    emit_scalar(.Str(value.clone()), EncodeOptions { delimiter }, hemawire.Context { format: .Toon })?
+}
+
+priv fn number(token: str) -> str fails { hemawire.Error } {
+    let raw = std.json.Number { text: token.clone() }
+    emit_scalar(.Number(raw), EncodeOptions {}, hemawire.Context { format: .Toon })?
+}
+
+priv fn refused(value: std.json.Value) -> Option<hemawire.ErrorKind> {
+    let ctx = hemawire.Context { format: .Toon }.field("id")
+    let result = try emit_scalar(value, EncodeOptions {}, ctx)
+    let .Err(err) = result else { return .None }
+    if err.context.path() != "$$.id" || err.context.format != .Toon { return .None }
+    .Some(err.kind)
+}
+
+test "strings that would read as something else are quoted" {
+    assert text("", .Comma)? == "\"\""
+    assert text("001", .Comma)? == "\"001\""
+    assert text("42", .Comma)? == "\"42\""
+    assert text("-3.14", .Comma)? == "\"-3.14\""
+    assert text("+1", .Comma)? == "\"+1\""
+    assert text("1E6", .Comma)? == "\"1E6\""
+    assert text("null", .Comma)? == "\"null\""
+    assert text("true", .Comma)? == "\"true\""
+    assert text("false", .Comma)? == "\"false\""
+    assert text("#id", .Comma)? == "\"#id\""
+    assert text("-x", .Comma)? == "\"-x\""
+    assert text("a: b", .Comma)? == "\"a: b\""
+    assert text("[1]", .Comma)? == "\"[1]\""
+    assert text("{a}", .Comma)? == "\"{a}\""
+}
+
+test "spaces are quoted only at the edges" {
+    assert text(" a", .Comma)? == "\" a\""
+    assert text("a ", .Comma)? == "\"a \""
+    assert text("a b", .Comma)? == "a b"
+    assert text("Null", .Comma)? == "Null"
+    assert text("café 🐼", .Comma)? == "café 🐼"
+}
+
+test "controls, quotes and backslashes are escaped" {
+    assert text("a\nb", .Comma)? == "\"a\\nb\""
+    assert text("a\rb", .Comma)? == "\"a\\rb\""
+    assert text("a\\b", .Comma)? == "\"a\\\\b\""
+    assert text("a\"b", .Comma)? == "\"a\\\"b\""
+    assert text("a\u{1}b", .Comma)? == "\"a\\u0001b\""
+    assert text("a\u{1f}b", .Comma)? == "\"a\\u001fb\""
+    assert text("\u{feff}a", .Comma)? == "\"\u{feff}a\""
+}
+
+test "only the selected delimiter forces quotes, and a tab is always escaped" {
+    assert text("a,b", .Comma)? == "\"a,b\""
+    assert text("a,b", .Tab)? == "a,b"
+    assert text("a,b", .Pipe)? == "a,b"
+    assert text("a|b", .Comma)? == "a|b"
+    assert text("a|b", .Tab)? == "a|b"
+    assert text("a|b", .Pipe)? == "\"a|b\""
+    assert text("a\tb", .Comma)? == "\"a\\tb\""
+    assert text("a\tb", .Tab)? == "\"a\\tb\""
+    assert text("a\tb", .Pipe)? == "\"a\\tb\""
+}
+
+test "literals and integers are written bare with every digit" {
+    let ctx = hemawire.Context { format: .Toon }
+    assert emit_scalar(.Null, EncodeOptions {}, ctx)? == "null"
+    assert emit_scalar(.Bool(true), EncodeOptions {}, ctx)? == "true"
+    assert emit_scalar(.Bool(false), EncodeOptions {}, ctx)? == "false"
+    assert number("0")? == "0"
+    assert number("-0")? == "0"
+    assert number("9007199254740993")? == "9007199254740993"
+    assert number("-9223372036854775808")? == "-9223372036854775808"
+    assert number("18446744073709551615")? == "18446744073709551615"
+    assert number("123456789012345678901234567890")? == "123456789012345678901234567890"
+}
+
+test "anything that is not an integer or a primitive is refused with its path" {
+    for token in ["", " 1", "1 ", "01", "+1", "abc", "NaN", "1\n- x"] {
+        assert refused(.Number(std.json.Number { text: token.clone() })) == .Some(.Syntax)
+    }
+    for token in ["1.5", "1.0", "1e3", "1E3"] {
+        assert refused(.Number(std.json.Number { text: token.clone() })) == .Some(.Type)
+    }
+    for source in ["[]", "{}"] {
+        let bytes: [u8] = source
+        let parsed = try std.json.Value.parse_bytes(bytes)
+        let .Ok(container) = parsed else { assert false; return }
+        assert refused(container) == .Some(.Type)
+    }
+}
+
+test "keys are bare only when they match the key pattern" {
+    let options = EncodeOptions {}
+    for key in ["id", "_id", "a.b", "total_cents", "A9", "null", "true"] {
+        assert emit_key(key, options) == key
+    }
+    assert emit_key("", options) == "\"\""
+    assert emit_key("42", options) == "\"42\""
+    assert emit_key("001", options) == "\"001\""
+    assert emit_key("1a", options) == "\"1a\""
+    assert emit_key("my-key", options) == "\"my-key\""
+    assert emit_key("#id", options) == "\"#id\""
+    assert emit_key("a b", options) == "\"a b\""
+    assert emit_key("a: null", options) == "\"a: null\""
+    assert emit_key("a\nb", options) == "\"a\\nb\""
+    assert emit_key("a\tb", EncodeOptions { delimiter: .Tab }) == "\"a\\tb\""
+    assert emit_key("a|b", EncodeOptions { delimiter: .Pipe }) == "\"a|b\""
+    assert emit_key("ção", options) == "\"ção\""
+}
