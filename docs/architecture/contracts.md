@@ -60,7 +60,13 @@ pub fn optional_aliased<T: Model>(value: std.json.Value, name: str, alias: str, 
 pub fn present<T: Model>(value: std.json.Value, names: Vec<str>, ctx: Context) -> Option<T> from {} fails { Error }   // None only when missing
 pub fn object_omitting(keys: Vec<str>, values: Vec<std.json.Value>, omitted: Vec<bool>) -> std.json.Value
 
+// Diagnostics
+pub fn Context.path(ctx: Context) -> str                // whole path, used as the key of a position table
+pub fn Error.report(error: Error) -> str                // one line for logs, names cut after 64 bytes
+pub fn Error.locate(error: Error, positions: std.Map<str, Position>) -> Error   // path or nearest ancestor
+
 // Used by both adapters
+pub fn check_input(length: u64, ctx: Context, limits: Limits) fails { Error }   // settings, then max_bytes
 pub fn check_tree(value: std.json.Value, ctx: Context, limits: Limits) fails { Error }
 pub fn canonical_number(text: str) -> Option<str>      // TOON 4.4 section 2 form, computed on digits
 
@@ -78,6 +84,12 @@ Invariants:
 - Limits: `max_bytes` (16 MiB) is checked by adapters on input. `max_depth` counts nested objects and lists (a scalar
   document is 0) and `max_members` counts the members of one object. `check_tree` applies the last two. Lists have no
   length limit of their own.
+- Each limit accepts its own value and refuses the next.
+- The TOON reader has two more bounds. The column names repeated across the rows of a table may add up to
+  16 times `max_bytes`, and more fails with `Limit`. The position table holds at most 64 MiB of paths; past that
+  it records no more, without failing, and an error takes the position of an ancestor.
+- Kinds: `Missing` and `Unknown` say that the shape of an object differs from the model. `Type` is a value of another
+  type.
 - `check_tree` fails on a number token that is not valid JSON (`Syntax`), unpaired keys and values (`Syntax`), a
   repeated key (`DuplicateKey`) and an exceeded limit (`Limit`). Adapters call it before writing.
 - Writing a non-finite `f64` fails with `Range`. It never becomes `null`.
