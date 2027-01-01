@@ -59,3 +59,14 @@ test "TOON reports" {
     assert toon_report("[1]{id,note}:\n  1,a", hemawire.Limits { max_bytes: 4 }) ==
         "toon: Limit at $$: expected at most 4 bytes, found larger input"
 }
+
+priv fn kept(duplicates: hemawire.DuplicateKeys) -> Vec<str> fails { hemawire.Error } {
+    let json = hemawire_json.decode<Vec<Row>>(r#"[{"id":1,"note":"a","note":"b"}]"#, .{ duplicates })?
+    let toon = hemawire_toon.decode<Vec<Row>>("[1]:\n  - id: 1\n    note: a\n    note: b", .{ duplicates })?
+    [json[0].note.clone(), toon[0].note.clone()]
+}
+
+test "the duplicate key option, from another package" {
+    assert kept(.KeepFirst)? == ["a", "a"]
+    assert kept(.KeepLast)? == ["b", "b"]
+}
