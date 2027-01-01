@@ -1,0 +1,146 @@
+namespace hemawire_toon
+
+// TOON 4.4 sections 6, 9.3 and 14. The first three documents are the fixtures in examples/fixtures.
+
+priv fn orders() -> str {
+    "[2]{id,customer,total_cents}:\n  9007199254740993,\"Ana, Silva\",1990\n  42,João,3500\n"
+}
+
+priv fn read_error(input: str, options: DecodeOptions) -> hemawire.Error {
+    let result = try decode_value(input, options)
+    let .Err(error) = result else {
+        assert false
+        return hemawire.Error { kind: .Type, context: hemawire.Context {}, expected: "an error", found: "a value" }
+    }
+    error.clone()
+}
+
+priv fn json(input: str, options: DecodeOptions) -> str fails { hemawire.Error } { decode_value(input, options)?.encode() }
+
+priv fn place(error: hemawire.Error) -> (u64, u64) {
+    let .Some(at) = error.context.position else { return (0, 0) }
+    (at.line, at.column)
+}
+
+test "orders: a quoted comma stays in its cell and a large ID keeps every digit" {
+    assert json(orders(), DecodeOptions {})? ==
+        "[{\"id\":9007199254740993,\"customer\":\"Ana, Silva\",\"total_cents\":1990},{\"id\":42,\"customer\":\"João\",\"total_cents\":3500}]"
+}
+
+test "bad-type: the model's error takes the recorded position of the cell" {
+    let document = read_located("[2]{id,customer,total_cents}:\n  9007199254740993,\"Ana, Silva\",1990\n  42,João,abc\n",
+        DecodeOptions {})?
+    let path = hemawire.Context { format: .Toon }.index(1).field("total_cents").path()
+    assert path == "$$[1].total_cents"
+    assert document.positions.get(path)? == hemawire.Position { line: 3, column: 12 }
+    let .List(rows) = document.value else { assert false; return }
+    let .Object { keys, values } = rows[1] else { assert false; return }
+    assert keys[2] == "total_cents" && values[2] == .Str("abc")
+}
+
+test "short-row: the row width fails on line 3, before any model" {
+    let error = read_error("[2]{id,customer,total_cents}:\n  9007199254740993,\"Ana, Silva\",1990\n  42,João\n",
+        DecodeOptions {})
+    assert error.kind == .Syntax
+    assert error.context.path() == "$$[1].total_cents"
+    assert place(error) == (3, 11)
+    assert error.expected == "3 cells" && error.found == "2 cells"
+}
+
+test "a row with an extra cell fails in both modes, at that cell" {
+    for strict in [true, false] {
+        let error = read_error("[1]{a,b}:\n  1,2,3", DecodeOptions { strict })
+        assert place(error) == (2, 7) && error.context.path() == "$$[0]"
+    }
+}
+
+test "a wrong declared count fails in strict mode, whether too high or too low" {
+    let high = read_error("items[3]{id}:\n  1\n  2", DecodeOptions {})
+    assert high.kind == .Syntax && high.expected == "3 rows" && high.found == "2 rows"
+    assert high.context.path() == "$$.items" && place(high) == (1, 1)
+
+    let low = read_error("[1]{id}:\n  1\n  2", DecodeOptions {})
+    assert low.expected == "1 rows" && low.found == "2 rows"
+
+    assert json("[3]{id}:\n  1\n  2", DecodeOptions { strict: false })? == "[{\"id\":1},{\"id\":2}]"
+}
+
+test "a huge declared count reserves nothing and is only unmet" {
+    let error = read_error("[99999999999999999999999999]{id}:\n  1", DecodeOptions {})
+    assert error.found == "1 rows"
+    assert json("[99999999999999999999999999]{id}:", DecodeOptions { strict: false })? == "[]"
+}
+
+test "tab and pipe delimiters split only on the declared one" {
+    assert json("t[1|]{a|b}:\n  x,y| 2 ", DecodeOptions {})? == "{\"t\":[{\"a\":\"x,y\",\"b\":2}]}"
+    assert json("t[1\t]{a\tb}:\n  x|y\t-0", DecodeOptions {})? == "{\"t\":[{\"a\":\"x|y\",\"b\":0}]}"
+    assert json("[2]{a,b}:\n  ,\n  true,null", DecodeOptions {})? ==
+        "[{\"a\":\"\",\"b\":\"\"},{\"a\":true,\"b\":null}]"
+}
+
+test "the table ends at a key-value line, and the object goes on" {
+    assert json("t[1]{a}:\n  x\nnext: 1", DecodeOptions {})? == "{\"t\":[{\"a\":\"x\"}],\"next\":1}"
+    // In a row the delimiter has to come before the colon. Otherwise the line is a field, here at no open scope.
+    assert json("[1]{a,b}:\n  1,u:v", DecodeOptions {})? == "[{\"a\":1,\"b\":\"u:v\"}]"
+    let error = read_error("[1]{a,b}:\n  u:v,1", DecodeOptions {})
+    assert error.expected == "1 rows" && error.found == "0 rows"
+}
+
+test "a blank line inside a table is refused only in strict mode" {
+    let error = read_error("[2]{a}:\n  1\n\n  2", DecodeOptions {})
+    assert place(error) == (3, 1)
+    assert json("[2]{a}:\n  1\n\n  2", DecodeOptions { strict: false })? == "[{\"a\":1},{\"a\":2}]"
+    assert json("t[1]{a}:\n\n  1\n\nb: 2", DecodeOptions {})? == "{\"t\":[{\"a\":1}],\"b\":2}"
+}
+
+test "repeated field names fail in strict mode, and the last one wins otherwise" {
+    let error = read_error("[1]{a,b,a}:\n  1,2,3", DecodeOptions {})
+    assert error.kind == .DuplicateKey && place(error) == (1, 9)
+    assert json("[1]{a,b,a}:\n  1,2,3", DecodeOptions { strict: false })? == "[{\"a\":3,\"b\":2}]"
+}
+
+test "malformed headers are syntax errors" {
+    let headers = [
+        "t [1]{a}:", "t[01]{a}:", "t[]{a}:", "t[1]{}:", "t[1]{a,}:", "t[1]{a}", "t[1] {a}:", "t[1]{a} :",
+        "t[1]{a}: 1", "t[1|]{a,b}:", "t[1]{a|b}:", "t[1]x{a}:", "t[1|:]{a}:", "t[1]{a:b}", "[1]{a}: x",
+    ]
+    for header in headers {
+        let error = read_error("$header\n  1", DecodeOptions {})
+        assert error.kind == .Syntax && place(error).0 == 1
+    }
+}
+
+test "forms of later tasks are refused, never read as something else" {
+    for input in ["t[2]: 1,2", "[2]: 1,2", "t[1]:\n  - 1", "t[2:]{a}:\n  x: 1\n  y: 2", "t[1]{a{b}}:\n  1"] {
+        let error = read_error(input, DecodeOptions {})
+        assert error.kind == .Syntax && error.expected == "a form this reader supports"
+    }
+}
+
+test "a root table is the whole document" {
+    let error = read_error("[1]{a}:\n  1\nb: 2", DecodeOptions {})
+    assert error.expected == "end of document" && place(error) == (3, 1)
+    let keyed = read_error("a: 1\n[1]{a}:\n  1", DecodeOptions {})
+    assert keyed.expected == "a key before ["
+}
+
+test "member, depth and repeated-name limits hold for tables" {
+    let members = read_error("[0]{a,b}:", DecodeOptions { limits: hemawire.Limits { max_members: 1 } })
+    assert members.kind == .Limit
+
+    let rows = read_error("[1]{a}:\n  1", DecodeOptions { limits: hemawire.Limits { max_depth: 1 } })
+    assert rows.kind == .Limit
+    assert json("[1]{a}:\n  1", DecodeOptions { limits: hemawire.Limits { max_depth: 2 } })? == "[{\"a\":1}]"
+
+    let name = "n".repeat(200)
+    let document = "[100]{$name}:${"\n  1".repeat(100)}"
+    let expanded = read_error(document, DecodeOptions { limits: hemawire.Limits { max_bytes: 700 } })
+    assert expanded.kind == .Limit
+}
+
+test "a cell error keeps the path and the column, never the value" {
+    let error = read_error("t[1]{a,b}:\n  1,\"secret\\q\"", DecodeOptions {})
+    assert error.context.path() == "$$.t[0].b"
+    assert place(error) == (2, 12)
+    assert !error.found.contains("secret")
+}

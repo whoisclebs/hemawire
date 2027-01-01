@@ -1,0 +1,76 @@
+namespace hemawire_toon
+
+// TOON 4.4 sections 5, 8 and 14: root forms, objects and their scopes.
+
+priv fn read_failure(input: str, options: DecodeOptions) -> (hemawire.ErrorKind, str, u64, u64) {
+    let result = try decode_value(input, options)
+    let .Err(error) = result else { assert false; return (.Type, "", 0, 0) }
+    let .Some(at) = error.context.position else { return (error.kind, error.context.path(), 0, 0) }
+    (error.kind, error.context.path(), at.line, at.column)
+}
+
+priv fn read(input: str, options: DecodeOptions) -> str fails { hemawire.Error } { decode_value(input, options)?.encode() }
+
+test "nested objects keep member order, and an empty scope is an empty object" {
+    let input = "# orders\nuser:\n  name: Ana Silva\n  id: 18446744073709551615\n  meta:\n\n  tags: []\nb.c: \"42\"\n\"d:e\": 1.50e+2\n: x"
+    assert read(input, DecodeOptions {})? ==
+        "{\"user\":{\"name\":\"Ana Silva\",\"id\":18446744073709551615,\"meta\":{},\"tags\":[]},\"b.c\":\"42\",\"d:e\":1.50e+2,\"\":\"x\"}"
+}
+
+test "root forms: empty document, empty list, one primitive, object" {
+    assert read("", DecodeOptions {})? == "{}"
+    assert read("# only a comment\n\n", DecodeOptions {})? == "{}"
+    assert read("[]\n", DecodeOptions {})? == "[]"
+    assert read("42", DecodeOptions {})? == "42"
+    assert read("\"a: b\"\n", DecodeOptions {})? == "\"a: b\""
+    assert read("hello world", DecodeOptions {})? == "\"hello world\""
+    assert read("- a: 1", DecodeOptions {})? == "{\"- a\":1}"
+}
+
+test "lines that belong to no scope are refused" {
+    assert read_failure("a: 1\n  b: 2", DecodeOptions {}) == (.Syntax, "$$", 2, 3)
+    assert read_failure("  a: 1", DecodeOptions {}) == (.Syntax, "$$", 1, 3)
+    assert read_failure("hello\nworld", DecodeOptions {}) == (.Syntax, "$$", 1, 1)
+    assert read_failure("a:\n  b: 1\n  c", DecodeOptions {}) == (.Syntax, "$$.a", 3, 3)
+    assert read_failure("[]\na: 1", DecodeOptions {}) == (.Syntax, "$$", 2, 1)
+}
+
+test "a depth jump is recovered only in lenient mode" {
+    assert read_failure("a:\n    b: 1", DecodeOptions {}) == (.Syntax, "$$.a", 2, 5)
+    let lenient = DecodeOptions { strict: false }
+    assert read("a:\n    b: 1\n    c: 2\nd: 3", lenient)? == "{\"a\":{\"b\":1,\"c\":2},\"d\":3}"
+    assert read_failure("a:\n    b: 1\n  c: 2", lenient) == (.Syntax, "$$", 3, 3)
+}
+
+test "a repeated key fails in strict mode, and the last one wins in its first place otherwise" {
+    assert read_failure("o:\n  id: 1\n  id: 2", DecodeOptions {}) == (.DuplicateKey, "$$.o.id", 3, 3)
+    assert read("a: 1\nb: 2\na: 3", DecodeOptions { strict: false })? == "{\"a\":3,\"b\":2}"
+}
+
+test "quoted tokens must be complete, and errors carry the field path" {
+    assert read_failure("o:\n  k: \"open", DecodeOptions {}) == (.Syntax, "$$.o.k", 2, 6)
+    assert read_failure("\"k\"x: 1", DecodeOptions {}) == (.Syntax, "$$", 1, 4)
+}
+
+test "every value has a position under its path" {
+    let document = read_located("user:\n  name: Ana\n  \"full name\": x\n  empty:", DecodeOptions {})?
+    assert document.positions.get("$$")? == hemawire.Position { line: 1, column: 1 }
+    assert document.positions.get("$$.user")? == hemawire.Position { line: 1, column: 1 }
+    assert document.positions.get("$$.user.name")? == hemawire.Position { line: 2, column: 9 }
+    assert document.positions.get("$$.user[\"full name\"]")? == hemawire.Position { line: 3, column: 16 }
+    assert document.positions.get("$$.user.empty")? == hemawire.Position { line: 4, column: 3 }
+}
+
+test "depth, member and size limits" {
+    let shallow = DecodeOptions { limits: hemawire.Limits { max_depth: 2 } }
+    assert read("a:\n  b: 1", shallow)? == "{\"a\":{\"b\":1}}"
+    assert read_failure("a:\n  b:\n    c: 1", shallow) == (.Limit, "$$.a.b", 2, 3)
+    assert read_failure("a:\n  b: []", shallow) == (.Limit, "$$.a", 2, 6)
+    assert read("7", DecodeOptions { limits: hemawire.Limits { max_depth: 0 } })? == "7"
+
+    let narrow = DecodeOptions { limits: hemawire.Limits { max_members: 1 } }
+    assert read_failure("a: 1\nb: 2", narrow) == (.Limit, "$$", 2, 1)
+
+    let small = DecodeOptions { limits: hemawire.Limits { max_bytes: 3 } }
+    assert read_failure("a: 1", small) == (.Limit, "$$", 0, 0)
+}
