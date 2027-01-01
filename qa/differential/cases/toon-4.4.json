@@ -1,0 +1,849 @@
+[
+ {
+  "id": "E01-lf",
+  "spec": "4.4",
+  "item": "E1",
+  "op": "encode",
+  "note": "LF between lines, CR inside a string is escaped, UTF-8 stays literal",
+  "input": "{\"a\":\"x\\r\\ny\",\"é\":\"ü\"}",
+  "expect": "a: \"x\\r\\ny\"\n\"é\": ü"
+ },
+ {
+  "id": "E02-indent-default",
+  "spec": "4.4",
+  "item": "E2",
+  "op": "encode",
+  "note": "two spaces by default",
+  "input": "{\"a\":{\"b\":{\"c\":1}}}",
+  "expect": "a:\n  b:\n    c: 1"
+ },
+ {
+  "id": "E02-indent-4",
+  "spec": "4.4",
+  "item": "E2",
+  "op": "encode",
+  "note": "indent option",
+  "input": "{\"a\":{\"b\":{\"c\":1}}}",
+  "options": {
+   "indent": 4
+  },
+  "expect": "a:\n    b:\n        c: 1"
+ },
+ {
+  "id": "E02-indent-1",
+  "spec": "4.4",
+  "item": "E2",
+  "op": "encode",
+  "note": "smallest usable indent",
+  "input": "{\"a\":{\"b\":1}}",
+  "options": {
+   "indent": 1
+  },
+  "expect": "a:\n b: 1"
+ },
+ {
+  "id": "E02-indent-0",
+  "spec": "4.4",
+  "item": "E2",
+  "op": "encode",
+  "note": "indent 0 cannot express nesting and has to be refused",
+  "input": "{\"a\":{\"b\":1},\"c\":2}",
+  "options": {
+   "indent": 0
+  },
+  "error": true,
+  "known_failure": "The writer accepts indent 0 and returns a document without indentation, which reads back as another value.",
+  "reference": false,
+  "reference_reason": "the reference is not asked to define an unusable option"
+ },
+ {
+  "id": "E03-controls",
+  "spec": "4.4",
+  "item": "E3",
+  "op": "encode",
+  "note": "only the escapes of section 7.1, lowercase hex",
+  "input": "{\"a\":\"\\u0000\\u0001\\b\\f\\u001f\",\"b\":\"\\\\ \\\" \\n \\r \\t\"}",
+  "expect": "a: \"\\u0000\\u0001\\u0008\\u000c\\u001f\"\nb: \"\\\\ \\\" \\n \\r \\t\""
+ },
+ {
+  "id": "E04-delim-pipe",
+  "spec": "4.4",
+  "item": "E4",
+  "op": "encode",
+  "note": "the delimiter is declared in brackets and field groups",
+  "input": "{\"r\":[{\"a\":1,\"b\":{\"c\":\"x\",\"d\":\"y\"}}]}",
+  "options": {
+   "delimiter": "pipe"
+  },
+  "expect": "r[1|]{a|b{c|d}}:\n  1|x|y"
+ },
+ {
+  "id": "E04-delim-tab",
+  "spec": "4.4",
+  "item": "E4",
+  "op": "encode",
+  "note": "tab delimiter in an inline array",
+  "input": "{\"r\":[1,2]}",
+  "options": {
+   "delimiter": "tab"
+  },
+  "expect": "r[2\t]: 1\t2"
+ },
+ {
+  "id": "E05-quoting",
+  "spec": "4.4",
+  "item": "E5",
+  "op": "encode",
+  "note": "each quoting condition of section 7.2, and look-alikes that stay bare",
+  "input": "{\"a\":\"\",\"b\":\" x\",\"c\":\"true\",\"d\":\"05\",\"e\":\"1E+5\",\"f\":\":\",\"g\":\"[a]\",\"h\":\"-x\",\"i\":\"#c\",\"j\":\"a,b\",\"k\":\"a|b\",\"l\":\"x y\",\"m\":\"+1\",\"n\":\".5\",\"o\":\" x\"}",
+  "expect": "a: \"\"\nb: \" x\"\nc: \"true\"\nd: \"05\"\ne: \"1E+5\"\nf: \":\"\ng: \"[a]\"\nh: \"-x\"\ni: \"#c\"\nj: \"a,b\"\nk: a|b\nl: x y\nm: \"+1\"\nn: .5\no:  x"
+ },
+ {
+  "id": "E05-quoting-pipe",
+  "spec": "4.4",
+  "item": "E5",
+  "op": "encode",
+  "note": "only the document delimiter forces quotes",
+  "input": "{\"a\":\"a,b\",\"b\":\"a|b\"}",
+  "options": {
+   "delimiter": "pipe"
+  },
+  "expect": "a: a,b\nb: \"a|b\""
+ },
+ {
+  "id": "E05-root-bom",
+  "spec": "4.4",
+  "item": "E5",
+  "op": "encode",
+  "note": "a root string that starts with U+FEFF",
+  "input": "\"﻿x\"",
+  "expect": "\"﻿x\""
+ },
+ {
+  "id": "E06-keys",
+  "spec": "4.4",
+  "item": "E6",
+  "op": "encode",
+  "note": "object keys",
+  "input": "{\"\":1,\"a b\":2,\"1a\":3,\"a.b\":4,\"é\":5,\"_x\":6,\"a:b\":7}",
+  "expect": "\"\": 1\n\"a b\": 2\n\"1a\": 3\na.b: 4\n\"é\": 5\n_x: 6\n\"a:b\": 7"
+ },
+ {
+  "id": "E06-field-names",
+  "spec": "4.4",
+  "item": "E6",
+  "op": "encode",
+  "note": "keys of headers and field lists",
+  "input": "{\"my-key\":[{\"a b\":1,\"c,d\":2}]}",
+  "expect": "\"my-key\"[1]{\"a b\",\"c,d\"}:\n  1,2"
+ },
+ {
+  "id": "E06-entry-keys",
+  "spec": "4.4",
+  "item": "E6",
+  "op": "encode",
+  "note": "entry keys of a keyed table",
+  "input": "{\"u\":{\"a b\":{\"x\":1},\"c\":{\"x\":2}}}",
+  "expect": "u[2:]{x}:\n  \"a b\": 1\n  c: 2"
+ },
+ {
+  "id": "E07-forms",
+  "spec": "4.4",
+  "item": "E7",
+  "op": "encode",
+  "note": "inline, tabular and list forms follow the shape",
+  "input": "{\"p\":[1,2],\"t\":[{\"a\":1},{\"a\":2}],\"m\":[1,{\"a\":1}],\"n\":[[1],[]]}",
+  "expect": "p[2]: 1,2\nt[2]{a}:\n  1\n  2\nm[2]:\n  - 1\n  - a: 1\nn[2]:\n  - [1]: 1\n  - [0]:"
+ },
+ {
+  "id": "E07-not-tabular",
+  "spec": "4.4",
+  "item": "E7",
+  "op": "encode",
+  "note": "different key sets rule out the table",
+  "input": "{\"t\":[{\"a\":1},{\"b\":2}]}",
+  "expect": "t[2]:\n  - a: 1\n  - b: 2"
+ },
+ {
+  "id": "E07-nested-fields",
+  "spec": "4.4",
+  "item": "E7",
+  "op": "encode",
+  "note": "a uniform nested object is a field group",
+  "input": "{\"r\":[{\"id\":1,\"u\":{\"n\":\"a\"}},{\"id\":2,\"u\":{\"n\":\"b\"}}]}",
+  "expect": "r[2]{id,u{n}}:\n  1,a\n  2,b"
+ },
+ {
+  "id": "E08-lengths",
+  "spec": "4.4",
+  "item": "E8",
+  "op": "encode",
+  "note": "declared lengths match at every level, and a list item has no keyless table",
+  "input": "[[],[1,2,3],{},[{\"a\":1}]]",
+  "expect": "[4]:\n  - [0]:\n  - [3]: 1,2,3\n  -\n  - [1]:\n    - a: 1"
+ },
+ {
+  "id": "E09-order",
+  "spec": "4.4",
+  "item": "E9",
+  "op": "encode",
+  "note": "encounter order",
+  "input": "{\"z\":1,\"a\":2,\"m\":{\"y\":1,\"b\":2}}",
+  "expect": "z: 1\na: 2\nm:\n  y: 1\n  b: 2"
+ },
+ {
+  "id": "E09-header-order",
+  "spec": "4.4",
+  "item": "E9",
+  "op": "encode",
+  "note": "later rows follow the order of the header",
+  "input": "[{\"b\":1,\"a\":2},{\"a\":3,\"b\":4}]",
+  "expect": "[2]{b,a}:\n  1,2\n  4,3"
+ },
+ {
+  "id": "E10-forms",
+  "spec": "4.4",
+  "item": "E10",
+  "op": "encode",
+  "note": "canonical forms of section 2",
+  "input": "[-0.0,1.500,1E3,1e-7,0.000001,1e21]",
+  "expect": "[6]: 0,1.5,1000,1e-7,0.000001,1e+21"
+ },
+ {
+  "id": "E10-integers",
+  "spec": "4.4",
+  "item": "E10",
+  "op": "encode",
+  "note": "integers beyond 2^53 keep every digit",
+  "input": "[9007199254740993,18446744073709551615,-9223372036854775808]",
+  "expect": "[3]: 9007199254740993,18446744073709551615,-9223372036854775808",
+  "reference": false,
+  "reference_reason": "beyond 2^53 - 1"
+ },
+ {
+  "id": "E10-decimal-digits",
+  "spec": "4.4",
+  "item": "E10",
+  "op": "encode",
+  "note": "a decimal with more digits than a double",
+  "input": "{\"a\":0.1000000000000000000001}",
+  "expect": "a: 0.1000000000000000000001",
+  "reference": false,
+  "reference_reason": "more digits than a double holds"
+ },
+ {
+  "id": "E11-literals",
+  "spec": "4.4",
+  "item": "E11",
+  "op": "encode",
+  "note": "lowercase literals",
+  "input": "[true,false,null]",
+  "expect": "[3]: true,false,null"
+ },
+ {
+  "id": "E14-trailing",
+  "spec": "4.4",
+  "item": "E14",
+  "op": "encode",
+  "note": "no trailing space, blank line or newline",
+  "input": "{\"a\":{},\"b\":[]}",
+  "expect": "a:\nb: []"
+ },
+ {
+  "id": "E14-empty-root",
+  "spec": "4.4",
+  "item": "E14",
+  "op": "encode",
+  "note": "an empty root object is an empty document",
+  "input": "{}",
+  "expect": ""
+ },
+ {
+  "id": "E15-hash",
+  "spec": "4.4",
+  "item": "E15",
+  "op": "encode",
+  "note": "no line starts with a number sign",
+  "input": "{\"#a\":\"#b\"}",
+  "expect": "\"#a\": \"#b\""
+ },
+ {
+  "id": "D01-order",
+  "spec": "4.4",
+  "item": "D1",
+  "op": "decode",
+  "note": "BOM, CRLF, trailing spaces, comments, blank lines",
+  "input": "﻿# c\r\na: 1   \r\n\r\n  # d\r\nb: 2\r\n",
+  "expect": "{\"a\":1,\"b\":2}"
+ },
+ {
+  "id": "D01-second-bom",
+  "spec": "4.4",
+  "item": "D1",
+  "op": "decode",
+  "note": "only one byte order mark is removed",
+  "input": "﻿﻿a: 1",
+  "expect": "{\"﻿a\":1}"
+ },
+ {
+  "id": "D02-nbsp",
+  "spec": "4.4",
+  "item": "D2",
+  "op": "decode",
+  "note": "a no-break space is content",
+  "input": "a: x ",
+  "expect": "{\"a\":\"x \"}"
+ },
+ {
+  "id": "D02-trailing-tab",
+  "spec": "4.4",
+  "item": "D2",
+  "op": "decode",
+  "note": "tokens are trimmed of spaces only",
+  "input": "a: 1\t",
+  "expect": "{\"a\":\"1\\t\"}"
+ },
+ {
+  "id": "D03-delimiters",
+  "spec": "4.4",
+  "item": "D3",
+  "op": "decode",
+  "note": "length, delimiter and nested field group",
+  "input": "a[1|]{b|c{d|e}}:\n  1|2|3",
+  "expect": "{\"a\":[{\"b\":1,\"c\":{\"d\":2,\"e\":3}}]}"
+ },
+ {
+  "id": "D03-keyed",
+  "spec": "4.4",
+  "item": "D3",
+  "op": "decode",
+  "note": "keyed header",
+  "input": "u[2:]{x}:\n  a: 1\n  b: 2",
+  "expect": "{\"u\":{\"a\":{\"x\":1},\"b\":{\"x\":2}}}"
+ },
+ {
+  "id": "D03-space-before-bracket",
+  "spec": "4.4",
+  "item": "D3",
+  "op": "decode",
+  "note": "whitespace between key and bracket",
+  "input": "a [1]{b}:\n  1",
+  "error": true
+ },
+ {
+  "id": "D03-leading-zero",
+  "spec": "4.4",
+  "item": "D3",
+  "op": "decode",
+  "note": "malformed length",
+  "input": "a[01]{b}:\n  1",
+  "error": true
+ },
+ {
+  "id": "D03-delimiter-mismatch",
+  "spec": "4.4",
+  "item": "D3",
+  "op": "decode",
+  "note": "field list uses another delimiter",
+  "input": "a[1]{b|c}:\n  1|2",
+  "error": true
+ },
+ {
+  "id": "D04-field",
+  "spec": "4.4",
+  "item": "D4",
+  "op": "decode",
+  "note": "empty array as a field",
+  "input": "a: []",
+  "expect": "{\"a\":[]}"
+ },
+ {
+  "id": "D04-root",
+  "spec": "4.4",
+  "item": "D4",
+  "op": "decode",
+  "note": "empty array at the root",
+  "input": "[]",
+  "expect": "[]"
+ },
+ {
+  "id": "D04-item",
+  "spec": "4.4",
+  "item": "D4",
+  "op": "decode",
+  "note": "empty array as a list item",
+  "input": "[1]:\n  - []",
+  "expect": "[[]]"
+ },
+ {
+  "id": "D04-item-legacy",
+  "spec": "4.4",
+  "item": "D4",
+  "op": "decode",
+  "note": "empty inner array as the encoder writes it",
+  "input": "[1]:\n  - [0]:",
+  "expect": "[[]]"
+ },
+ {
+  "id": "D04-legacy-field",
+  "spec": "4.4",
+  "item": "D4",
+  "op": "decode",
+  "note": "legacy empty header as a field",
+  "input": "a[0]:",
+  "expect": "{\"a\":[]}"
+ },
+ {
+  "id": "D04-legacy-root",
+  "spec": "4.4",
+  "item": "D4",
+  "op": "decode",
+  "note": "legacy empty header at the root",
+  "input": "[0]:",
+  "expect": "[]"
+ },
+ {
+  "id": "D05-row",
+  "spec": "4.4",
+  "item": "D5",
+  "op": "decode",
+  "note": "a row splits on the active delimiter only",
+  "input": "a[1|]{b|c}:\n  x,y|z",
+  "expect": "{\"a\":[{\"b\":\"x,y\",\"c\":\"z\"}]}"
+ },
+ {
+  "id": "D05-inline",
+  "spec": "4.4",
+  "item": "D5",
+  "op": "decode",
+  "note": "an inline array splits on the active delimiter only",
+  "input": "a[2\t]: x,y\tz",
+  "expect": "{\"a\":[\"x,y\",\"z\"]}"
+ },
+ {
+  "id": "D05-entry",
+  "spec": "4.4",
+  "item": "D5",
+  "op": "decode",
+  "note": "an entry row splits on the active delimiter only",
+  "input": "u[1:|]{x|y}:\n  k: a,b|c",
+  "expect": "{\"u\":{\"k\":{\"x\":\"a,b\",\"y\":\"c\"}}}"
+ },
+ {
+  "id": "D06-escapes",
+  "spec": "4.4",
+  "item": "D6",
+  "op": "decode",
+  "note": "every listed escape",
+  "input": "a: \"\\\\ \\\" \\n \\r \\t \\u00E9\"",
+  "expect": "{\"a\":\"\\\\ \\\" \\n \\r \\t é\"}"
+ },
+ {
+  "id": "D06-unknown",
+  "spec": "4.4",
+  "item": "D6",
+  "op": "decode",
+  "note": "unknown escape",
+  "input": "a: \"\\x\"",
+  "error": true
+ },
+ {
+  "id": "D06-short",
+  "spec": "4.4",
+  "item": "D6",
+  "op": "decode",
+  "note": "short unicode escape",
+  "input": "a: \"\\u12\"",
+  "error": true
+ },
+ {
+  "id": "D06-surrogate",
+  "spec": "4.4",
+  "item": "D6",
+  "op": "decode",
+  "note": "a surrogate pair written as escapes",
+  "input": "a: \"\\ud83d\\ude00\"",
+  "error": true
+ },
+ {
+  "id": "D06-open",
+  "spec": "4.4",
+  "item": "D6",
+  "op": "decode",
+  "note": "unterminated string",
+  "input": "a: \"x",
+  "error": true
+ },
+ {
+  "id": "D07-literals",
+  "spec": "4.4",
+  "item": "D7",
+  "op": "decode",
+  "note": "literals and their quoted form",
+  "input": "a: true\nb: false\nc: null\nd: \"true\"",
+  "expect": "{\"a\":true,\"b\":false,\"c\":null,\"d\":\"true\"}"
+ },
+ {
+  "id": "D07-not-numbers",
+  "spec": "4.4",
+  "item": "D7",
+  "op": "decode",
+  "note": "outside the JSON number grammar",
+  "input": "a: 05\nb: .5\nc: 1.\nd: +5\ne: NaN\nf: 0x10\ng: 1_000",
+  "expect": "{\"a\":\"05\",\"b\":\".5\",\"c\":\"1.\",\"d\":\"+5\",\"e\":\"NaN\",\"f\":\"0x10\",\"g\":\"1_000\"}"
+ },
+ {
+  "id": "D07-negative-zero",
+  "spec": "4.4",
+  "item": "D7",
+  "op": "decode",
+  "note": "negative zero",
+  "input": "a: -0\nb: -0.0",
+  "expect": "{\"a\":0,\"b\":0}"
+ },
+ {
+  "id": "D07-large",
+  "spec": "4.4",
+  "item": "D7",
+  "op": "decode",
+  "note": "integers beyond 2^53",
+  "input": "a: 9007199254740993\nb: 18446744073709551615",
+  "expect": "{\"a\":9007199254740993,\"b\":18446744073709551615}",
+  "reference": false,
+  "reference_reason": "beyond 2^53 - 1"
+ },
+ {
+  "id": "D07-large-cell",
+  "spec": "4.4",
+  "item": "D7",
+  "op": "decode",
+  "note": "the same inside a table",
+  "input": "a[1]{id}:\n  9007199254740993",
+  "expect": "{\"a\":[{\"id\":9007199254740993}]}",
+  "reference": false,
+  "reference_reason": "beyond 2^53 - 1"
+ },
+ {
+  "id": "D08-keys",
+  "spec": "4.4",
+  "item": "D8",
+  "op": "decode",
+  "note": "unquoted keys are literal",
+  "input": "foo-bar: 1\na b: 2\n: 3",
+  "expect": "{\"foo-bar\":1,\"a b\":2,\"\":3}"
+ },
+ {
+  "id": "D09-proto",
+  "spec": "4.4",
+  "item": "D9",
+  "op": "decode",
+  "note": "no key is special",
+  "input": "__proto__: 1\nconstructor: 2",
+  "expect": "{\"__proto__\":1,\"constructor\":2}",
+  "reference": false,
+  "reference_reason": "the JavaScript object model treats __proto__ specially when compared through JSON text"
+ },
+ {
+  "id": "D10-strict-rows-short",
+  "spec": "4.4",
+  "item": "D10",
+  "op": "decode",
+  "note": "section 14: rows-short",
+  "input": "a[2]{b}:\n  1",
+  "error": true
+ },
+ {
+  "id": "D10-strict-rows-long",
+  "spec": "4.4",
+  "item": "D10",
+  "op": "decode",
+  "note": "section 14: rows-long",
+  "input": "a[1]{b}:\n  1\n  2",
+  "error": true
+ },
+ {
+  "id": "D10-strict-inline-count",
+  "spec": "4.4",
+  "item": "D10",
+  "op": "decode",
+  "note": "section 14: inline-count",
+  "input": "a[3]: 1,2",
+  "error": true
+ },
+ {
+  "id": "D10-strict-list-count",
+  "spec": "4.4",
+  "item": "D10",
+  "op": "decode",
+  "note": "section 14: list-count",
+  "input": "a[2]:\n  - 1",
+  "error": true
+ },
+ {
+  "id": "D10-strict-entry-count",
+  "spec": "4.4",
+  "item": "D10",
+  "op": "decode",
+  "note": "section 14: entry-count",
+  "input": "u[2:]{x}:\n  a: 1",
+  "error": true
+ },
+ {
+  "id": "D10-strict-width",
+  "spec": "4.4",
+  "item": "D10",
+  "op": "decode",
+  "note": "section 14: width",
+  "input": "a[1]{b,c}:\n  1",
+  "error": true
+ },
+ {
+  "id": "D10-strict-entry-width",
+  "spec": "4.4",
+  "item": "D10",
+  "op": "decode",
+  "note": "section 14: entry-width",
+  "input": "u[1:]{x,y}:\n  a: 1",
+  "error": true
+ },
+ {
+  "id": "D10-strict-empty-fields",
+  "spec": "4.4",
+  "item": "D10",
+  "op": "decode",
+  "note": "section 14: empty-fields",
+  "input": "a[1]{}:\n  1",
+  "error": true
+ },
+ {
+  "id": "D10-strict-inline-after-fields",
+  "spec": "4.4",
+  "item": "D10",
+  "op": "decode",
+  "note": "section 14: inline-after-fields",
+  "input": "a[1]{b}: 1",
+  "error": true
+ },
+ {
+  "id": "D10-strict-keyless-field",
+  "spec": "4.4",
+  "item": "D10",
+  "op": "decode",
+  "note": "section 14: keyless-field",
+  "input": "a:\n  [2]: 1,2",
+  "error": true
+ },
+ {
+  "id": "D10-strict-indent",
+  "spec": "4.4",
+  "item": "D10",
+  "op": "decode",
+  "note": "section 14: indent",
+  "input": "a:\n   b: 1",
+  "error": true
+ },
+ {
+  "id": "D10-strict-tab-indent",
+  "spec": "4.4",
+  "item": "D10",
+  "op": "decode",
+  "note": "section 14: tab-indent",
+  "input": "a:\n\tb: 1",
+  "error": true
+ },
+ {
+  "id": "D10-strict-depth-jump",
+  "spec": "4.4",
+  "item": "D10",
+  "op": "decode",
+  "note": "section 14: depth-jump",
+  "input": "a:\n    b: 1",
+  "error": true
+ },
+ {
+  "id": "D10-strict-over-indented",
+  "spec": "4.4",
+  "item": "D10",
+  "op": "decode",
+  "note": "section 14: over-indented",
+  "input": "a: 1\n  b: 2",
+  "error": true
+ },
+ {
+  "id": "D10-strict-blank-in-table",
+  "spec": "4.4",
+  "item": "D10",
+  "op": "decode",
+  "note": "section 14: blank-in-table",
+  "input": "a[2]{b}:\n  1\n\n  2",
+  "error": true
+ },
+ {
+  "id": "D10-strict-after-root",
+  "spec": "4.4",
+  "item": "D10",
+  "op": "decode",
+  "note": "section 14: after-root",
+  "input": "[]\nx: 1",
+  "error": true
+ },
+ {
+  "id": "D10-strict-two-scalars",
+  "spec": "4.4",
+  "item": "D10",
+  "op": "decode",
+  "note": "section 14: two-scalars",
+  "input": "hello\nworld",
+  "error": true
+ },
+ {
+  "id": "D10-strict-duplicate",
+  "spec": "4.4",
+  "item": "D10",
+  "op": "decode",
+  "note": "section 14: duplicate",
+  "input": "a: 1\na: 2",
+  "error": true
+ },
+ {
+  "id": "D10-strict-duplicate-field",
+  "spec": "4.4",
+  "item": "D10",
+  "op": "decode",
+  "note": "section 14: duplicate-field",
+  "input": "a[1]{b,b}:\n  1,2",
+  "error": true
+ },
+ {
+  "id": "D10-lenient-rows-short",
+  "spec": "4.4",
+  "item": "D10",
+  "op": "decode",
+  "note": "section 14.4 recovery: rows-short",
+  "input": "a[2]{b}:\n  1",
+  "options": {
+   "strict": false
+  },
+  "expect": "{\"a\":[{\"b\":1}]}"
+ },
+ {
+  "id": "D10-lenient-duplicate",
+  "spec": "4.4",
+  "item": "D10",
+  "op": "decode",
+  "note": "section 14.4 recovery: duplicate",
+  "input": "a: 1\nb: 0\na: 2",
+  "options": {
+   "strict": false
+  },
+  "expect": "{\"a\":2,\"b\":0}"
+ },
+ {
+  "id": "D10-lenient-indent",
+  "spec": "4.4",
+  "item": "D10",
+  "op": "decode",
+  "note": "section 14.4 recovery: indent",
+  "input": "a:\n\tb: 1",
+  "options": {
+   "strict": false
+  },
+  "expect": "{\"a\":{\"b\":1}}"
+ },
+ {
+  "id": "D10-lenient-blank-in-table",
+  "spec": "4.4",
+  "item": "D10",
+  "op": "decode",
+  "note": "section 14.4 recovery: blank-in-table",
+  "input": "a[2]{b}:\n  1\n\n  2",
+  "options": {
+   "strict": false
+  },
+  "expect": "{\"a\":[{\"b\":1},{\"b\":2}]}"
+ },
+ {
+  "id": "D10-lenient-depth-jump",
+  "spec": "4.4",
+  "item": "D10",
+  "op": "decode",
+  "note": "section 14.4 recovery: depth-jump",
+  "input": "a:\n    b: 1",
+  "options": {
+   "strict": false
+  },
+  "expect": "{\"a\":{\"b\":1}}"
+ },
+ {
+  "id": "D10-lenient-width",
+  "spec": "4.4",
+  "item": "D10",
+  "op": "decode",
+  "note": "widths are still checked without strict",
+  "input": "a[1]{b,c}:\n  1",
+  "options": {
+   "strict": false
+  },
+  "error": true
+ },
+ {
+  "id": "D11-order",
+  "spec": "4.4",
+  "item": "D11",
+  "op": "decode",
+  "note": "object order",
+  "input": "z: 1\na: 2",
+  "expect": "{\"z\":1,\"a\":2}"
+ },
+ {
+  "id": "D11-rows",
+  "spec": "4.4",
+  "item": "D11",
+  "op": "decode",
+  "note": "header order",
+  "input": "a[2]{y,x}:\n  2,1\n  4,3",
+  "expect": "{\"a\":[{\"y\":2,\"x\":1},{\"y\":4,\"x\":3}]}"
+ },
+ {
+  "id": "D11-keyed",
+  "spec": "4.4",
+  "item": "D11",
+  "op": "decode",
+  "note": "entry order",
+  "input": "u[2:]{x}:\n  b: 1\n  a: 2",
+  "expect": "{\"u\":{\"b\":{\"x\":1},\"a\":{\"x\":2}}}"
+ },
+ {
+  "id": "D12-ill-formed",
+  "spec": "4.4",
+  "item": "D12",
+  "op": "decode",
+  "note": "invalid byte",
+  "input_hex": "613a20ff",
+  "error": true,
+  "reference": false,
+  "reference_reason": "the reference takes a string, not bytes"
+ },
+ {
+  "id": "D12-surrogate-bytes",
+  "spec": "4.4",
+  "item": "D12",
+  "op": "decode",
+  "note": "encoded surrogate",
+  "input_hex": "613a20eda080",
+  "error": true,
+  "reference": false,
+  "reference_reason": "the reference takes a string, not bytes"
+ },
+ {
+  "id": "D12-comment",
+  "spec": "4.4",
+  "item": "D12",
+  "op": "decode",
+  "note": "ill-formed bytes inside a comment",
+  "input_hex": "2320ff0a613a2031",
+  "error": true,
+  "reference": false,
+  "reference_reason": "the reference takes a string, not bytes"
+ }
+]
