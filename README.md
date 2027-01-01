@@ -31,7 +31,7 @@
 - **Errors with a path.** A `Range` error at `$[1].id` tells you the second order’s ID falls outside the range of a `u64`.
 - **Read just the fields you need.** The [`Reference` model](examples/reference.blood) takes only `id` from each order. It checks that the field appears exactly once, even when you skip `customer` and `total_cents`.
 
-> HemaWire is pre-1.0 and has no release yet. `@derive(hemawire.Model)` works on structs with named fields, with [`rename`, `alias`, defaults, `omit_none` and `skip`](docs/attributes.md), and on [enums without data](docs/attributes.md#enums-without-data). You can also implement `hemawire.Model` by hand. Typed `decode` and `encode` work for JSON and TOON. The TOON codec targets `toon-spec: 4.4`, with one exception: NaN and infinity fail instead of becoming `null`, unless the call sets `non_finite: .Null`, so HemaWire does not claim full TOON conformance ([what is tested](docs/compatibility/README.md)).
+> HemaWire is pre-1.0 and has no release yet. `@derive(hemawire.Model)` works on structs with named fields, with [`rename`, `rename_all`, `alias`, defaults, `omit_none` and `skip`](docs/attributes.md), and on [enums without data](docs/attributes.md#enums-without-data). You can also implement `hemawire.Model` by hand. Typed `decode` and `encode` work for JSON and TOON. The TOON codec targets `toon-spec: 4.4`, with one exception: NaN and infinity fail instead of becoming `null`, unless the call sets `non_finite: .Null`, so HemaWire does not claim full TOON conformance ([what is tested](docs/compatibility/README.md)).
 
 <details>
 <summary>Compatibility with Blood 0.0.30</summary>

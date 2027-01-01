@@ -1,0 +1,43 @@
+namespace policy_consumer
+
+priv fn through<T: hemawire.Model>(source: str) -> str fails { std.json.Bad, hemawire.Error } {
+    let value = std.json.Value.parse_bytes(std.bytes.of_str(source).view_of())?
+    let model = hemawire.from_value<T>(value, hemawire.Context {})?
+    hemawire.to_value(model, hemawire.Context {})?.encode()
+}
+
+/// The path of the error for an input that has to fail.
+priv fn refused_at<T: hemawire.Model>(source: str) -> str fails { std.json.Bad } {
+    try {
+        let _ = through<T>(source)?
+        "accepted"
+    } catch {
+        hemawire.Error { context, .. } => context.path(),
+        _ => ?,
+    }
+}
+
+test "rename_all names every field, and a written rename wins" {
+    let source = r#"{"userId":1,"e_mail":"a","httpCode":2,"sha256Sum":"x","type":"t","nestedValue":{"inner_name":"n"},"retryCount":4}"#
+    assert through<Camel>(source)? == source
+    assert refused_at<Camel>(r#"{"user_id":1,"e_mail":"a","httpCode":2}"#)? == "$$.user_id"
+}
+
+test "an alias is read as written" {
+    assert through<Camel>(r#"{"userId":1,"mail_address":"a","httpCode":2}"#)? ==
+        r#"{"userId":1,"e_mail":"a","httpCode":2,"sha256Sum":null,"type":null,"nestedValue":null,"retryCount":3}"#
+    assert refused_at<Camel>(r#"{"userId":1,"mailAddress":"a","httpCode":2}"#)? != "accepted"
+}
+
+test "each rule spells the same words its own way" {
+    assert through<Pascal>(r#"{"UserId":1}"#)? == r#"{"UserId":1}"#
+    assert through<Kebab>(r#"{"user-id":1}"#)? == r#"{"user-id":1}"#
+    assert through<Screaming>(r#"{"USER_ID":1}"#)? == r#"{"USER_ID":1}"#
+}
+
+test "rename_all on an enum names its variants" {
+    assert through<Stage>(r#""in_review""#)? == r#""in_review""#
+    assert through<Stage>(r#""DONE""#)? == r#""DONE""#
+    assert through<Stage>(r#""Closed""#)? == r#""DONE""#
+    assert refused_at<Stage>(r#""InReview""#)? == "$$"
+}

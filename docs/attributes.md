@@ -1,7 +1,8 @@
 # Field attributes of derived models
 
 `@derive(hemawire.Model)` reads these from each field of a struct with named fields, and `rename` and `alias` from each
-variant of an [enum](#enums-without-data). They behave the same in JSON and TOON.
+variant of an [enum](#enums-without-data). [`rename_all`](#one-rule-for-every-name) goes on the type itself. They behave
+the same in JSON and TOON.
 
 ```blood
 @derive(hemawire.Model)
@@ -26,6 +27,38 @@ pub struct Job {
 | `alias: "y"` | `y` is accepted too | never written |
 | `omit_none: true` | as for `Option<T>` | `None` leaves the key out |
 | `skip: true`, with a default | takes the default; the key is unknown | never written |
+
+## One rule for every name
+
+`rename_all`, written on the struct itself, names every field at once.
+
+```blood
+@hemawire.Model(rename_all: "camelCase")
+@derive(hemawire.Model)
+pub struct Account {
+    pub user_id: u64          // "userId"
+    pub http_status: u64      // "httpStatus"
+    @hemawire.Model(rename: "e_mail")
+    pub email_address: str    // "e_mail": a written rename wins
+}
+```
+
+| `rename_all` | `user_id` | `InReview` |
+| --- | --- | --- |
+| `"camelCase"` | `userId` | `inReview` |
+| `"PascalCase"` | `UserId` | `InReview` |
+| `"snake_case"` | `user_id` | `in_review` |
+| `"SCREAMING_SNAKE_CASE"` | `USER_ID` | `IN_REVIEW` |
+| `"kebab-case"` | `user-id` | `in-review` |
+
+- The declared name is split into words at `_` and at capitals, so `HTTPCode` is `http` and `code`. Digits stay with
+  the word before them: `sha256_sum` is `sha256` and `sum`. Only ASCII letters change case.
+- Underscores at the start or end are dropped, so `type_` is `type`.
+- On an enum, the rule names the variants.
+- `rename` on a field or variant is used as written. So is `alias`: the rule never changes it, and it does not keep the
+  declared name readable.
+- The rule covers the fields of this type only. A nested model follows its own rule.
+- Without `rename_all`, every name is the declared one.
 
 ## What each input gives
 
@@ -66,6 +99,10 @@ pub enum Status {
 
 ## Refused when compiling
 
+- An unknown `rename_all` value, `rename_all` on a field or variant, and any other argument on the struct or enum
+  itself.
+- Two names that are equal after `rename_all`, such as `user_id` and `userId` under `camelCase`, and a name the rule
+  leaves empty.
 - An enum with a variant that carries data, and `skip` or `omit_none` on a variant. Enum names and aliases follow
   the same rules as field names.
 
@@ -86,4 +123,4 @@ These need a hand-written `impl hemawire.Model`, or are not supported:
 - enums with data, such as `Paid { at: u64 }`, and any tagged union form;
 - generic structs and enums;
 - maps with keys other than `str` (`std.Map<str, V>` keeps the order of its input);
-- flattening a nested model into its parent, and renaming every field by one rule.
+- flattening a nested model into its parent.
