@@ -20,7 +20,8 @@ All three declare `caps: []`. Adapters never import each other. No global mutabl
 ```blood
 // Unchanged, plus the deriver annotation.
 @deriver(hemawire.derive, attrs: hemawire.Attrs,
-    uses: [hemawire.required, hemawire.optional, hemawire.object, hemawire.deny_unknown, hemawire.Context.field])
+    uses: [hemawire.required, hemawire.optional, hemawire.or_default, hemawire.deny_unknown,
+        hemawire.object, hemawire.Context.field])
 pub trait Model {
     fn to_value(x: Self, ctx: Context) -> std.json.Value from {} fails { Error }
     fn from_value(value: std.json.Value, ctx: Context) -> Self from {} fails { Error }
