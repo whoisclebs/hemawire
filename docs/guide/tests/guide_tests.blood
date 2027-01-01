@@ -1,0 +1,195 @@
+namespace guide
+
+// Every input and output shown in the guide is asserted here. `../run.sh` runs these tests and checks that
+// each `json` and `toon` block in the documents appears in this file.
+
+@derive(hemawire.Model)
+pub struct Order {
+    pub id: u64
+    pub customer: str
+    pub total_cents: u64
+}
+
+@derive(hemawire.Model)
+pub struct Profile {
+    pub name: str
+    pub nickname: Option<str>
+}
+
+@derive(hemawire.Model)
+pub struct Contact {
+    pub name: str
+    @hemawire.Model(omit_none: true)
+    pub nickname: Option<str>
+}
+
+/// A `u64` that travels as a string, for consumers that read every number as a double.
+pub struct OrderId {
+    pub value: u64
+}
+
+impl hemawire.Model for OrderId {
+    fn to_value(x: Self, _ctx: hemawire.Context) -> std.json.Value fails { hemawire.Error } {
+        .Str("${x.value}")
+    }
+
+    fn from_value(value: std.json.Value, ctx: hemawire.Context) -> OrderId fails { hemawire.Error } {
+        let text = hemawire.from_value<str>(value, ctx)?
+        // Reuse the integer rules: no fraction, exponent or leading zero, and no overflow.
+        OrderId { value: hemawire.from_value<u64>(.Number(std.json.Number { text }), ctx)? }
+    }
+}
+
+@derive(hemawire.Model)
+pub struct PublicOrder {
+    pub id: OrderId
+    pub total_cents: u64
+}
+
+@derive(hemawire.Model)
+pub struct Price {
+    pub amount: f64
+}
+
+@derive(hemawire.Model)
+pub struct Tagged {
+    pub tags: Vec<str>
+}
+
+priv fn json_error<T: hemawire.Model>(input: str) -> (hemawire.ErrorKind, str, str, str) {
+    try {
+        let _ = hemawire_json.decode<T>(input)?
+        (.Syntax, "", "", "accepted")
+    } catch {
+        hemawire.Error { kind, context, expected, found } => (kind, context.path(), expected, found),
+    }
+}
+
+priv fn toon_error<T: hemawire.Model>(input: str) -> (hemawire.ErrorKind, str, Option<hemawire.Position>) {
+    try {
+        let _ = hemawire_toon.decode<T>(input)?
+        (.Syntax, "accepted", .None)
+    } catch {
+        hemawire.Error { kind, context, .. } => (kind, context.path(), context.position),
+    }
+}
+
+test "one model reads and writes both formats" {
+    let json = r#"[{"id":9007199254740993,"customer":"Ana, Silva","total_cents":1990},{"id":42,"customer":"João","total_cents":3500}]"#
+    let toon = r#"[2]{id,customer,total_cents}:
+  9007199254740993,"Ana, Silva",1990
+  42,João,3500"#
+    let orders = hemawire_json.decode<Vec<Order>>(json)?
+    assert hemawire_toon.encode<Vec<Order>>(orders)? == toon
+    assert hemawire_json.encode<Vec<Order>>(hemawire_toon.decode<Vec<Order>>(toon)?)? == json
+}
+
+test "a wrong field is reported and can be corrected" {
+    let bad = r#"[2]{id,customer,total_cents}:
+  9007199254740993,"Ana, Silva",1990
+  42,João,abc"#
+    assert toon_error<Vec<Order>>(bad) ==
+        (.Type, "$$[1].total_cents", .Some(hemawire.Position { line: 3, column: 12 }))
+    let fixed = r#"[2]{id,customer,total_cents}:
+  9007199254740993,"Ana, Silva",1990
+  42,João,3500"#
+    let orders = hemawire_toon.decode<Vec<Order>>(fixed)?
+    assert orders[1].total_cents == 3500
+
+    // The same error on one line, for logs.
+    let failed: std.Result<Vec<Order>, hemawire.Error> = try hemawire_toon.decode<Vec<Order>>(bad)
+    let .Err(cell) = failed else { assert false; return }
+    assert cell.report() == "toon: Type at $$[1].total_cents (line 3, column 12): expected u64, found str"
+
+    let bad_json = r#"[{"id":42,"customer":"João","total_cents":"3500"}]"#
+    assert json_error<Vec<Order>>(bad_json) == (.Type, "$$[0].total_cents", "u64", "str")
+    let read: std.Result<Vec<Order>, hemawire.Error> = try hemawire_json.decode<Vec<Order>>(bad_json)
+    let .Err(error) = read else { assert false; return }
+    assert error.context.position == .None
+}
+
+test "the numeric domain of u64" {
+    let max = r#"{"id":18446744073709551615,"customer":"Caio","total_cents":0}"#
+    assert hemawire_json.decode<Order>(max)?.id == std.u64.MAX
+    let above = r#"{"id":18446744073709551616,"customer":"Caio","total_cents":0}"#
+    assert json_error<Order>(above) == (.Range, "$$.id", "u64", "integer")
+    let negative = r#"{"id":-1,"customer":"Caio","total_cents":0}"#
+    assert json_error<Order>(negative) == (.Range, "$$.id", "u64", "integer")
+    let decimal = r#"{"id":1.0,"customer":"Caio","total_cents":0}"#
+    assert json_error<Order>(decimal) == (.Type, "$$.id", "u64", "number")
+}
+
+test "an ID above 2^53 - 1 travels as a string" {
+    let wire = r#"{"id":"9007199254740993","total_cents":1990}"#
+    let order = hemawire_json.decode<PublicOrder>(wire)?
+    assert order.id.value == 9007199254740993
+    assert hemawire_json.encode<PublicOrder>(order)? == wire
+    // Quotes keep it a string in TOON too.
+    let table = r#"id: "9007199254740993"
+total_cents: 1990"#
+    assert hemawire_toon.encode<PublicOrder>(hemawire_json.decode<PublicOrder>(wire)?)? == table
+    assert hemawire_toon.decode<PublicOrder>(table)?.id.value == 9007199254740993
+
+    let padded = r#"{"id":"042","total_cents":0}"#
+    assert json_error<PublicOrder>(padded).1 == "$$.id"
+    let number = r#"{"id":42,"total_cents":0}"#
+    assert json_error<PublicOrder>(number) == (.Type, "$$.id", "str", "number")
+}
+
+test "null and missing in derived models" {
+    let missing = r#"{"name":"Ana"}"#
+    let explicit = r#"{"name":"Ana","nickname":null}"#
+    assert hemawire_json.decode<Profile>(missing)?.nickname == .None
+    assert hemawire_json.decode<Profile>(explicit)?.nickname == .None
+    // `None` is written as `null`.
+    assert hemawire_json.encode<Profile>(hemawire_json.decode<Profile>(missing)?)? == explicit
+    // `omit_none` leaves the key out instead.
+    assert hemawire_json.encode<Contact>(hemawire_json.decode<Contact>(explicit)?)? == missing
+
+    let null_name = r#"{"name":null}"#
+    assert json_error<Profile>(null_name) == (.Type, "$$.name", "str", "null")
+    let no_name = r#"{}"#
+    assert json_error<Profile>(no_name).0 == .Missing
+    assert json_error<Profile>(no_name).1 == "$$.name"
+}
+
+test "repeated and unknown keys" {
+    let twice = r#"{"name":"Ana","name":"Bia"}"#
+    assert json_error<Profile>(twice).0 == .DuplicateKey
+    assert json_error<Profile>(twice).1 == "$$.name"
+    let twice_toon = r#"name: Ana
+name: Bia"#
+    assert toon_error<Profile>(twice_toon).0 == .DuplicateKey
+    // With `strict: false` the reader keeps the last value, so the model never sees the repetition.
+    assert hemawire_toon.decode<Profile>(twice_toon, .{ strict: false })?.name == "Bia"
+
+    let extra = r#"{"name":"Ana","age":30}"#
+    assert json_error<Profile>(extra).0 == .Unknown
+    assert json_error<Profile>(extra).1 == "$$.age"
+    assert hemawire_json.decode<Profile>(extra, .{ unknown: .Ignore })?.name == "Ana"
+}
+
+test "equivalence is by value, not by spelling" {
+    let spelled = r#"{"amount":1.500}"#
+    let price = hemawire_json.decode<Price>(spelled)?
+    assert price.amount == 1.5
+    let canonical = r#"amount: 1.5"#
+    assert hemawire_toon.encode<Price>(price)? == canonical
+    assert hemawire.canonical_number("1.500") == hemawire.canonical_number("15e-1")
+    assert hemawire.canonical_number("9007199254740992") != hemawire.canonical_number("9007199254740993")
+
+    // A dynamic JSON read keeps the token as written.
+    assert hemawire_json.encode_value(hemawire_json.decode_value(spelled)?)? == spelled
+
+    // Member order in the input does not change a derived model. Output follows the declaration.
+    let shuffled = r#"{"total_cents":1990,"customer":"Ana, Silva","id":9007199254740993}"#
+    let ordered = r#"{"id":9007199254740993,"customer":"Ana, Silva","total_cents":1990}"#
+    assert hemawire_json.encode<Order>(hemawire_json.decode<Order>(shuffled)?)? == ordered
+}
+
+test "a TOON list can be written but not yet read" {
+    let written = r#"tags[2]: a,b"#
+    let model = hemawire_json.decode<Tagged>(r#"{"tags":["a","b"]}"#)?
+    assert hemawire_toon.encode<Tagged>(model)? == written
+    assert toon_error<Tagged>(written).0 == .Syntax
+}

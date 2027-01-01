@@ -1,0 +1,6 @@
+// The tests behind docs/guide and docs/compatibility. `../run.sh` runs them.
+Package {
+    name: "guide"
+    caps: []
+    deps: [Dep { name: "hemawire" }, Dep { name: "hemawire_json" }, Dep { name: "hemawire_toon" }]
+}
