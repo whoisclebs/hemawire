@@ -1,0 +1,156 @@
+namespace hemawire_toon
+
+priv fn here() -> hemawire.Context { hemawire.Context { format: .Toon }.index(0).field("name") }
+
+priv fn row(content: str) -> Line {
+    Line { number: 2, depth: 1, column: 3, content: content.clone(), blank: false }
+}
+
+priv fn texts(tokens: Vec<Token>) -> Vec<str> {
+    let out: Vec<str> = []
+    for t in tokens { out.push(t.text.clone()) }
+    out
+}
+
+priv fn position(error: hemawire.Error) -> (u64, u64) {
+    let .Some(at) = error.context.position else { return (0, 0) }
+    (at.line, at.column)
+}
+
+// TOON 4.4 section 12: line preparation.
+
+test "section 12: original line numbers survive a BOM, CRLF, comments and blank lines" {
+    let lines = prepare_lines("\u{FEFF}# orders\r\nitems:  \r\n\r\n    # note\r\n  id: 1\r\n", 2, true)?
+    assert lines.len() == 4
+    assert lines[0] == Line { number: 2, depth: 0, column: 1, content: "items:", blank: false }
+    assert lines[1].number == 3 && lines[1].blank
+    assert lines[2] == Line { number: 5, depth: 1, column: 3, content: "id: 1", blank: false }
+    assert lines[3].number == 6 && lines[3].blank
+}
+
+test "section 12: only a leading BOM, one CR and trailing spaces are removed" {
+    let lines = prepare_lines("a: x\r\r\nb: \u{FEFF}\ty \t\n- # not a comment", 2, true)?
+    assert lines[0].content == "a: x\r"
+    assert lines[1].content == "b: \u{FEFF}\ty \t"
+    assert lines[2].content == "- # not a comment"
+}
+
+test "section 12: strict indentation refuses tabs and partial levels" {
+    let result = try prepare_lines("a:\n\tb: 1", 2, true)
+    let .Err(tab) = result else { assert false; return }
+    assert tab.kind == .Syntax && position(tab) == (2, 1)
+
+    let result = try prepare_lines("a:\n   b: 1", 2, true)
+    let .Err(partial) = result else { assert false; return }
+    assert position(partial) == (2, 1) && partial.found == "3 spaces"
+
+    // A tab before `#` is not a comment line, and a line of tabs is not blank (section 5.1).
+    let result = try prepare_lines("\t# x", 2, true)
+    assert result.is_err()
+    let result = try prepare_lines("\t", 2, true)
+    assert result.is_err()
+}
+
+test "section 14.4: lenient indentation counts tabs as levels and rounds spaces down" {
+    let lines = prepare_lines("\t   a: 1\n \t ", 2, false)?
+    assert lines[0].depth == 2 && lines[0].column == 5
+    assert lines[1].blank
+}
+
+test "an indent of zero is refused" {
+    let result = try prepare_lines("a: 1", 0, true)
+    assert result.is_err()
+}
+
+test "section 4: ill-formed UTF-8 is refused where it starts" {
+    let input: Vec<u8> = std.bytes.of_str("a: 1\nb: ")
+    input.push(0xFF)
+    let result = try utf8_text(input)
+    let .Err(err) = result else { assert false; return }
+    assert err.kind == .Syntax && position(err) == (2, 4)
+
+    let text = utf8_text(std.bytes.of_str("João"))?
+    assert text == "João"
+}
+
+// TOON 4.4 section 11: delimiters.
+
+test "section 11: a quoted delimiter stays inside its cell" {
+    let tokens = split_tokens(row("9007199254740993,\"Ana, Silva\",1990"), 0, ',')
+    assert texts(tokens) == ["9007199254740993", "\"Ana, Silva\"", "1990"]
+    assert tokens[0].column == 3 && tokens[1].column == 20 && tokens[2].column == 33
+}
+
+test "section 11: only the active delimiter splits, and empty tokens are kept" {
+    assert texts(split_tokens(row("a,b| c |"), 0, '|')) == ["a,b", "c", ""]
+    assert texts(split_tokens(row("a b\t\tc"), 0, '\t')) == ["a b", "", "c"]
+    assert texts(split_tokens(row(",\"a\\\",b\","), 0, ',')) == ["", "\"a\\\",b\"", ""]
+}
+
+test "section 5.2: a colon inside quotes is not the key's colon" {
+    assert find_unquoted("\"a:b\": 1", 0, ':') == .Some(5)
+    assert find_unquoted("\"a:b", 0, ':') == .None
+}
+
+// TOON 4.4 section 7: strings and keys.
+
+test "section 7.1: the listed escapes decode" {
+    let quoted = Token { text: r#""a\\\"\n\r\t\u0041\u00e9\u20AC""#, column: 1 }
+    let text = unquote(quoted, 1, here())?
+    assert text == "a\\\"\n\r\tAé€"
+}
+
+test "section 7.1: an invalid escape reports its source position" {
+    let tokens = split_tokens(row(r#"1,"Jo\xo""#), 0, ',')
+    let result = try scalar(tokens[1], 2, here())
+    let .Err(err) = result else { assert false; return }
+    assert err.kind == .Syntax && err.context.format == .Toon
+    assert err.context.path() == "$$[0].name"
+    assert position(err) == (2, 8)
+}
+
+test "section 7.1: short, surrogate and unterminated forms are refused" {
+    for text in [r#""\u12""#, r#""\u12g4""#, r#""\ud800""#, r#""\uDFFF""#, r#""abc"#, r#""abc\""#, r#""a"b"#] {
+        let result = try unquote(Token { text: text.clone(), column: 1 }, 1, here())
+        assert result.is_err()
+    }
+}
+
+test "section 7.4: an unquoted key is literal and a quoted one is unescaped" {
+    let plain = key_text(Token { text: "foo-bar", column: 1 }, 1, here())?
+    assert plain == "foo-bar"
+    let quoted = key_text(Token { text: r#""a\tb""#, column: 1 }, 1, here())?
+    assert quoted == "a\tb"
+}
+
+// TOON 4.4 section 4: value tokens.
+
+priv fn value_of(text: str) -> std.json.Value fails { hemawire.Error } {
+    scalar(Token { text: text.clone(), column: 1 }, 1, here())?
+}
+
+test "section 4: number tokens keep their own digits" {
+    for text in ["9007199254740993", "18446744073709551616", "-1.50", "2E+03", "0.000"] {
+        let value = value_of(text)?
+        assert value == .Number(std.json.Number { text: text.clone() })
+    }
+}
+
+test "section 4: a negative zero becomes 0" {
+    for text in ["-0", "-0.00", "-0e5"] {
+        let value = value_of(text)?
+        assert value == .Number(std.json.Number { text: "0" })
+    }
+}
+
+test "section 4: anything outside the grammar is a string" {
+    for text in ["05", "-05", ".5", "1.", "+5", "1e", "1_000", "0x10", "NaN", "-", "[]", ""] {
+        let value = value_of(text)?
+        assert value == .Str(text.clone())
+    }
+    let yes = value_of("true")?
+    let no = value_of("false")?
+    let nothing = value_of("null")?
+    let quoted = value_of("\"42\"")?
+    assert yes == .Bool(true) && no == .Bool(false) && nothing == .Null && quoted == .Str("42")
+}
