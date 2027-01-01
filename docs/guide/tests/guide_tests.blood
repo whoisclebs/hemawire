@@ -89,6 +89,11 @@ test "a wrong field is reported and can be corrected" {
     let orders = hemawire_toon.decode<Vec<Order>>(fixed)?
     assert orders[1].total_cents == 3500
 
+    // The same error on one line, for logs.
+    let failed: std.Result<Vec<Order>, hemawire.Error> = try hemawire_toon.decode<Vec<Order>>(bad)
+    let .Err(cell) = failed else { assert false; return }
+    assert cell.report() == "toon: Type at $$[1].total_cents (line 3, column 12): expected u64, found str"
+
     let bad_json = r#"[{"id":42,"customer":"João","total_cents":"3500"}]"#
     assert json_error<Vec<Order>>(bad_json) == (.Type, "$$[0].total_cents", "u64", "str")
     let read: std.Result<Vec<Order>, hemawire.Error> = try hemawire_json.decode<Vec<Order>>(bad_json)

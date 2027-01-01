@@ -56,6 +56,12 @@ Here the second order has text where a number belongs.
 | `expected`, `found` | `u64`, `str` |
 | `context.position` | line 3, column 12 |
 
+`error.report()` puts the same parts on one line, for logs.
+
+```text
+toon: Type at $[1].total_cents (line 3, column 12): expected u64, found str
+```
+
 The path counts orders from 0. Lines and columns count from 1, and columns count bytes, so `ã` takes two. Replace
 `abc` with the number of cents and the document reads.
 
@@ -75,7 +81,8 @@ HemaWire does not convert it. Remove the quotes.
 A syntax error from either reader can carry a position. An error from the model carries one in TOON and none in JSON.
 
 The error holds no field value and no copy of the document. Its path does contain member names, which come from the
-input for maps and unknown fields.
+input for maps and unknown fields. `report()` cuts each name after
+64 bytes, and `context.path()` keeps it whole.
 
 Tests: `a wrong field is reported and can be corrected`, and for the missing value in errors
 [`a cell error keeps the path and the column, never the value`](../../toon/read_table_tests.blood).

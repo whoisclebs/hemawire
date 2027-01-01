@@ -20,6 +20,7 @@ conformance to JSON or TOON as a whole. The [guide](../guide/README.md) explains
 | `Vec<T>`, `std.Map<str, V>`, `Option<T>` | Tested | Writing tested. Reading depends on the TOON form | [core tests](../../core/collection_tests.blood) |
 | Derived models for structs with named fields, with `rename` | Tested | Tested | [derive consumer](../../qa/derive_consumer/consumer/order_tests.blood) |
 | Field path in errors | Tested | Tested | `a wrong field is reported and can be corrected` |
+| One-line report of an error, `error.report()` | Tested | Tested | [error tests](../../core/error_tests.blood) |
 | Line and column in errors from a model | Not planned for 0.1.0 | Tested | `a wrong field is reported and can be corrected` |
 | Reading TOON lists, keyed tables and field groups | | **Planned** ([#31](https://github.com/whoisclebs/hemawire/issues/31)). Refused today | `a TOON list can be written but not yet read` |
 | Alias, default, skip and omitting `None` on derived fields | **Planned** ([#28](https://github.com/whoisclebs/hemawire/issues/28)) | **Planned** | |
@@ -50,5 +51,6 @@ The TOON counts are the ones recorded in [gate 02](../gates/02.md), and the JSON
 ## Limits
 
 The readers stop at 16 MiB of input, 128 levels of nesting and 10,000 members in one object by default. Lists have no
-length limit of their own. The defaults are choices, not measurements, and may change
-([#27](https://github.com/whoisclebs/hemawire/issues/27), [#39](https://github.com/whoisclebs/hemawire/issues/39)).
+length limit of their own. Going over a limit fails with `Limit`. The defaults are choices, not measurements, and may
+change ([#39](https://github.com/whoisclebs/hemawire/issues/39)). The TOON reader has two more bounds, described in
+the [module contracts](../architecture/contracts.md).
