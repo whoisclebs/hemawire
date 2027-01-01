@@ -1,0 +1,61 @@
+namespace hemawire
+
+// Lists and ordered maps. Both keep source order, and an error carries the index or the key.
+// Size and depth limits belong to the adapters and `check_tree`.
+
+impl<T: Model> Model for Vec<T> {
+    fn to_value(x: Self, ctx: Context) -> std.json.Value fails { Error } {
+        // The node holds `std.buf` storage, which is not `std.Vec`.
+        let items = std.buf.new<std.json.Value>()
+        for i in 0..x.len() {
+            items.push(to_value<T>(x[i], ctx.index(i))?)
+        }
+        .List(items)
+    }
+
+    fn from_value(value: std.json.Value, ctx: Context) -> Vec<T> fails { Error } {
+        let .List(items) = value else {
+            fail Error { kind: .Type, context: ctx.clone(), expected: "list", found: type_name(value) }
+        }
+        let out = Vec.new<T>()
+        for i in 0..items.len() {
+            out.push(from_value<T>(items[i], ctx.index(i))?)
+        }
+        out
+    }
+}
+
+/// An ordered map with text keys. A repeated key fails, even with equal values.
+///
+/// `std.Map` does not seed its hash. Adapters bound the members of untrusted objects.
+impl<V: Model> Model for std.Map<str, V> {
+    fn to_value(x: Self, ctx: Context) -> std.json.Value fails { Error } {
+        let names = x.keys_view()
+        let entries = x.values_view()
+        let keys = std.buf.new<str>()
+        let values = std.buf.new<std.json.Value>()
+        for i in 0..names.len() {
+            keys.push(names[i].clone())
+            values.push(to_value<V>(entries[i], ctx.field(names[i]))?)
+        }
+        .Object { keys, values }
+    }
+
+    fn from_value(value: std.json.Value, ctx: Context) -> std.Map<str, V> fails { Error } {
+        let .Object { keys, values } = value else {
+            fail Error { kind: .Type, context: ctx.clone(), expected: "object", found: type_name(value) }
+        }
+        if keys.len() != values.len() {
+            fail Error { kind: .Syntax, context: ctx.clone(), expected: "paired keys and values", found: "malformed object" }
+        }
+        let out = std.Map.new<str, V>()
+        for i in 0..keys.len() {
+            let child = ctx.field(keys[i])
+            if out.contains(keys[i]) {
+                fail Error { kind: .DuplicateKey, context: child, expected: "one field", found: "duplicate" }
+            }
+            out.insert(keys[i].clone(), from_value<V>(values[i], child)?)
+        }
+        out
+    }
+}

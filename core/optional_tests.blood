@@ -1,0 +1,57 @@
+namespace hemawire
+
+/// A hand-written model that mixes an optional field with lists.
+priv struct Shipment {
+    note: Option<str>
+    parcels: Vec<Option<i64>>
+}
+
+impl Model for Shipment {
+    fn to_value(x: Self, ctx: Context) -> std.json.Value fails { Error } {
+        let keys = Vec.new<str>()
+        let values = Vec.new<std.json.Value>()
+        keys.push("note")
+        values.push(to_value(x.note, ctx.field("note"))?)
+        keys.push("parcels")
+        values.push(to_value(x.parcels, ctx.field("parcels"))?)
+        object(keys, values)
+    }
+
+    fn from_value(value: std.json.Value, ctx: Context) -> Shipment fails { Error } {
+        let names = Vec.new<str>()
+        names.push("note")
+        names.push("parcels")
+        deny_unknown(value, names, ctx)?
+        Shipment {
+            note: optional<str>(value, "note", ctx)?,
+            parcels: required<Vec<Option<i64>>>(value, "parcels", ctx)?,
+        }
+    }
+}
+
+test "null is none in both directions" {
+    assert from_value<Option<u64>>(.Null, .{})? == .None
+    assert from_value<Option<u64>>(std.json.Value.parse("7")?, .{})? == .Some(7)
+    let none: Option<u64> = .None
+    assert to_value(none, .{})?.encode() == "null"
+    let some: Option<str> = .Some("007")
+    assert to_value(some, .{})?.encode() == r#""007""#
+    let wrong = std.json.Value.parse(r#""7""#)?
+    assert (try from_value<Option<u64>>(wrong, .{})) is .Err(Error { kind: .Type, .. })
+}
+
+test "optional values and lists of a manual model round trip" {
+    let text = r#"{"note":"007","parcels":[9223372036854775807,null]}"#
+    let shipment = from_value<Shipment>(std.json.Value.parse(text)?, .{})?
+    assert shipment.note == .Some("007") && shipment.parcels.len() == 2
+    assert to_value(shipment, .{})?.encode() == text
+    let absent = from_value<Shipment>(std.json.Value.parse(r#"{"parcels":[]}"#)?, .{})?
+    assert to_value(absent, .{})?.encode() == r#"{"note":null,"parcels":[]}"#
+}
+
+test "a list of manual models fails at the exact index" {
+    let text = r#"[{"parcels":[1]},{"parcels":[2,9223372036854775808]}]"#
+    let value = std.json.Value.parse(text)?
+    let .Err(err) = try from_value<Vec<Shipment>>(value, .{}) else { assert false; return }
+    assert err.kind == .Range && err.context.path() == "$$[1].parcels[1]"
+}

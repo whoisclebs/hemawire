@@ -1,0 +1,17 @@
+namespace hemawire
+
+/// `null` is `None`, and `None` writes `null`. A missing key is the business of `optional`.
+/// `Option<Option<T>>` cannot round-trip, and the deriver refuses it.
+impl<T: Model> Model for Option<T> {
+    fn to_value(x: Self, ctx: Context) -> std.json.Value fails { Error } {
+        match x {
+            .Some(inner) => to_value<T>(inner, ctx)?,
+            .None => .Null,
+        }
+    }
+
+    fn from_value(value: std.json.Value, ctx: Context) -> Option<T> fails { Error } {
+        if value is .Null { return .None }
+        .Some(from_value<T>(value, ctx)?)
+    }
+}

@@ -1,0 +1,95 @@
+namespace hemawire_json
+
+// Dynamic JSON over `std.json`. `std.json.Bad` stops here.
+
+/// Read exactly one document. Keeps member order, repeated keys and number tokens as written.
+/// `encode_value` and `hemawire.check_tree` refuse repeated keys.
+pub fn decode_value_bytes(input: [u8], options: DecodeOptions = DecodeOptions {}) -> std.json.Value from {} fails { hemawire.Error } {
+    let limits = options.limits
+    let ctx = hemawire.Context { format: .Json }
+    if limits.max_depth > 128 {
+        fail hemawire.Error { kind: .Limit, context: ctx, expected: "max_depth of at most 128", found: "a larger setting" }
+    }
+    if input.len() > limits.max_bytes {
+        fail hemawire.Error { kind: .Limit, context: ctx, expected: "at most ${limits.max_bytes} bytes", found: "larger input" }
+    }
+    // `Value` replaces a lone surrogate with U+FFFD and cannot refuse it, so a first pass does.
+    // That pass cannot build the value: `Doc` rewrites decimals.
+    let checked = try std.json.Doc.parse_bytes_with(input, .{ max_depth: limits.max_depth, surrogates: .Reject })
+    if checked is .Err(bad) { fail syntax_error(bad, input) }
+    let parsed = try std.json.decode_value_bytes(input, limits.max_depth)
+    let value = match parsed {
+        .Ok(value) => value,
+        .Err(bad) => fail syntax_error(bad, input),
+    }
+    check_members(value, ctx, limits.max_members)?
+    value
+}
+
+/// `decode_value_bytes` for text.
+pub fn decode_value(input: str, options: DecodeOptions = DecodeOptions {}) -> std.json.Value from {} fails { hemawire.Error } {
+    let bytes: [u8] = input
+    decode_value_bytes(bytes, options)?
+}
+
+/// Write compact JSON. The tree is checked first, because the standard writer turns a malformed
+/// number into `null` and drops unpaired keys.
+pub fn encode_value(value: std.json.Value, options: EncodeOptions = EncodeOptions {}) -> str from {} fails { hemawire.Error } {
+    hemawire.check_tree(value, .{ format: .Json }, options.limits)?
+    value.encode()
+}
+
+/// Neither `expected` nor the token kind carries text from the document.
+priv fn syntax_error(bad: std.json.Bad, input: [u8]) -> hemawire.Error {
+    let at = bad.location(input)
+    let too_deep = bad.expected.ends_with("levels of nesting")
+    let kind: hemawire.ErrorKind = if too_deep { .Limit } else { .Syntax }
+    // A lone surrogate is reported as a malformed string.
+    let expected = if bad.expected == "str" { "a valid string" } else { bad.expected.clone() }
+    let found = if too_deep { "deeper nesting" } else { token_name(bad.found) }
+    let context = hemawire.Context { format: .Json }.at(at.line, at.column)
+    hemawire.Error { kind, context, expected, found }
+}
+
+priv fn token_name(token: std.json.Token) -> str {
+    match token {
+        .Open => "'{'",
+        .Close => "'}'",
+        .OpenList => "'['",
+        .CloseList => "']'",
+        .Comma => "','",
+        .Colon => "':'",
+        .Str => "string",
+        .Number => "number",
+        .True => "true",
+        .False => "false",
+        .Null => "null",
+        .End => "end of input",
+        .Missing => "nothing",
+        .Other => "invalid token",
+    }
+}
+
+/// `check_tree` would also refuse repeated keys, which a read must keep.
+/// The reader has already bounded the depth of the recursion.
+priv fn check_members(value: std.json.Value, ctx: hemawire.Context, max: u64) fails { hemawire.Error } {
+    match value {
+        .List(items) => {
+            for i in 0..items.len() {
+                check_members(items[i], ctx.index(i), max)?
+            }
+        },
+        .Object { keys, values } => {
+            if keys.len() > max {
+                fail hemawire.Error { kind: .Limit, context: ctx.clone(), expected: "at most $max members", found: "more members" }
+            }
+            for i in 0..keys.len() {
+                check_members(values[i], ctx.field(keys[i]), max)?
+            }
+        },
+        .Null => {},
+        .Bool(_) => {},
+        .Number(_) => {},
+        .Str(_) => {},
+    }
+}

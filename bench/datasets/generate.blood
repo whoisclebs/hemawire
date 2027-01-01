@@ -1,0 +1,144 @@
+/// Deterministic synthetic inputs. The same shape, size and seed always give the same bytes.
+namespace hemawire_datasets
+
+@derive(Copy, Eq, Show)
+pub enum Shape { Small, Uniform, Mixed, Nested }
+
+/// One value written in both formats.
+pub struct Dataset {
+    pub json: str
+    pub toon: str
+}
+
+pub struct Spec {
+    pub name: str
+    pub shape: Shape
+    pub rows: u64
+}
+
+pub const SEED: u64 = 20270101
+
+/// The files of the protocol, in the order they are written.
+pub fn specs() -> Vec<Spec> {
+    let out: Vec<Spec> = []
+    out.push(Spec { name: "small", shape: .Small, rows: 1 })
+    for (prefix, shape) in [("uniform", Shape.Uniform), ("mixed", Shape.Mixed), ("nested", Shape.Nested)] {
+        for rows in [10u64, 1000u64, 10000u64] {
+            out.push(Spec { name: "$prefix-$rows", shape, rows })
+        }
+    }
+    out
+}
+
+/// SplitMix64, kept here so that a Blood upgrade cannot change the data.
+pub struct Rng { state: u64 }
+
+@overflow(wrap)
+pub fn Rng.next(mut r: Rng) -> u64 {
+    r.state = r.state + 0x9E3779B97F4A7C15u64
+    let z = r.state
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9u64
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBu64
+    z ^ (z >> 31)
+}
+
+/// A value below `n`. The modulo bias does not matter for benchmark data.
+priv fn Rng.below(mut r: Rng, n: u64) -> u64 { r.next() % n }
+
+/// Names that need quoting, escaping or multi-byte text, next to plain ones.
+priv fn text(mut r: Rng) -> str {
+    let words = ["Ana", "Ana, Silva", "João", "say \"hi\"", "line\nbreak", " padded ", "true", "42", "a: b", "東京", "plain text", ""]
+    words[r.below(words.len())].clone()
+}
+
+/// Half of the identifiers are above 2^53, where `f64` starts losing integers.
+priv fn id(mut r: Rng) -> u64 {
+    if r.below(2) == 0 { r.below(1000000) } else { 9007199254740993u64 + r.below(1000000000) }
+}
+
+priv fn order(mut r: Rng) -> std.json.Value {
+    let obj = std.json.object()
+    obj.push("id", std.json.Value.from_u64(id(mut r)))
+    obj.push("customer", .Str(text(mut r)))
+    obj.push("total_cents", std.json.Value.from_u64(r.below(10000000)))
+    obj.finish()
+}
+
+/// Rows that differ in keys and types, so no table form applies to the whole list.
+priv fn mixed(mut r: Rng, i: u64) -> std.json.Value {
+    match i % 5 {
+        0 => order(mut r),
+        1 => .Str(text(mut r)),
+        2 => std.json.Value.from_u64(id(mut r)),
+        3 => {
+            let obj = std.json.object()
+            obj.push("paid", .Bool(r.below(2) == 0))
+            obj.push("note", .Null)
+            obj.finish()
+        }
+        _ => {
+            let items = std.buf.new<std.json.Value>()
+            for _ in 0..r.below(4) { std.buf.push(mut items, std.json.Value.from_u64(r.below(100))) }
+            .List(items)
+        }
+    }
+}
+
+priv fn nested(mut r: Rng) -> std.json.Value {
+    let customer = std.json.object()
+    customer.push("id", std.json.Value.from_u64(id(mut r)))
+    customer.push("name", .Str(text(mut r)))
+    let lines = std.buf.new<std.json.Value>()
+    for _ in 0..(1 + r.below(3)) {
+        let line = std.json.object()
+        line.push("sku", .Str(text(mut r)))
+        line.push("qty", std.json.Value.from_u64(1 + r.below(9)))
+        line.push("price_cents", std.json.Value.from_u64(r.below(100000)))
+        std.buf.push(mut lines, line.finish())
+    }
+    let obj = std.json.object()
+    obj.push("id", std.json.Value.from_u64(id(mut r)))
+    obj.push("customer", customer.finish())
+    obj.push("lines", .List(lines))
+    obj.finish()
+}
+
+pub fn value(shape: Shape, rows: u64, seed: u64) -> std.json.Value {
+    let r = Rng { state: seed }
+    if shape == .Small { return order(mut r) }
+    let items = std.buf.new<std.json.Value>()
+    for i in 0..rows {
+        std.buf.push(mut items, match shape {
+            .Small | .Uniform => order(mut r),
+            .Mixed => mixed(mut r, i),
+            .Nested => nested(mut r),
+        })
+    }
+    .List(items)
+}
+
+/// Numbers travel as their own digits. `toon.Value.Number` would round them through `f64`.
+priv fn to_toon(value: std.json.Value) -> toon.Value fails { toon.CommentLine } {
+    match value {
+        .Null => .Null
+        .Bool(on) => .Bool(on)
+        .Str(s) => .Text(s.clone())
+        // The generator writes only plain non-negative integers, already in TOON form.
+        .Number(n) => toon.raw_string(n.text)?
+        .List(items) => {
+            let out: Vec<toon.Value> = []
+            for i in 0..std.buf.len(items) { out.push(to_toon(std.buf.get(items, i))?) }
+            .Array(out)
+        }
+        .Object { keys, values } => {
+            let out: Map<str, toon.Value> = Map.new()
+            for i in 0..keys.len() { out.insert(keys[i].clone(), to_toon(values[i])?) }
+            .Object(out)
+        }
+    }
+}
+
+pub fn dataset(shape: Shape, rows: u64, seed: u64) -> Dataset fails { toon.CommentLine } {
+    let tree = value(shape, rows, seed)
+    Dataset { json: std.json.encode(tree), toon: toon.encode(to_toon(tree)?) }
+}

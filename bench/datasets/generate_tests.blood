@@ -1,0 +1,47 @@
+namespace hemawire_datasets
+
+test "SplitMix64 matches its published first outputs" {
+    let r = Rng { state: 0 }
+    assert r.next() == 0xE220A8397B1DCDAFu64
+    assert r.next() == 0x6E789E6AA1B965F4u64
+}
+
+test "the same seed gives the same bytes and another seed does not" {
+    let all = specs()
+    for i in 0..all.len() {
+        if all[i].rows > 1000 { continue }
+        let first = dataset(all[i].shape, all[i].rows, 7)?
+        let again = dataset(all[i].shape, all[i].rows, 7)?
+        let other = dataset(all[i].shape, all[i].rows, 8)?
+        assert first.json == again.json
+        assert first.toon == again.toon
+        assert first.json != other.json
+    }
+}
+
+test "each shape takes the TOON form it is meant to measure" {
+    assert dataset(.Uniform, 10, SEED)?.toon.starts_with("[10]{id,customer,total_cents}:\n")
+    assert dataset(.Mixed, 10, SEED)?.toon.starts_with("[10]:\n  - ")
+    assert dataset(.Nested, 10, SEED)?.toon.starts_with("[10]:\n  - id: ")
+}
+
+test "large identifiers keep every digit in both formats" {
+    let data = dataset(.Uniform, 1000, SEED)?
+    let tree = std.json.decode<std.json.Value>(data.json)?
+    let .List(rows) = tree else {
+        assert false
+        return
+    }
+    let large = 0u64
+    for i in 0..rows.len() {
+        let .Object { values, .. } = rows[i] else { continue }
+        let .Number(n) = values[0] else { continue }
+        if values[0].as_u64() is .Some(id) {
+            if id > 9007199254740992u64 {
+                large = large + 1
+                assert data.toon.contains("\n  ${n.text},")
+            }
+        }
+    }
+    assert large > 100
+}
