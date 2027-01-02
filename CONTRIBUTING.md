@@ -41,4 +41,4 @@ Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) for c
 
 ## Releases
 
-The three packages share a version. The initial `0.0.0` is a development marker. After bootstrap, pushes to `main` run Release Please. Maintainers can also run it manually. GitHub Actions must have permission to create pull requests. Check the release PR's changelog, versions, installation example and compatibility claims before merging. Merging that PR triggers the tag and GitHub release. The first target is `v0.1.0`.
+The three packages share a version. The initial `0.0.0` is a development marker. After bootstrap, pushes to `main` run Release Please. Maintainers can also run it manually. GitHub Actions must have permission to create pull requests. Check the release PR's changelog, versions, installation example and compatibility claims before merging. Merging that PR triggers the tag and GitHub release. The first target is `v0.1.0`. The steps are in [docs/release](docs/release/README.md).

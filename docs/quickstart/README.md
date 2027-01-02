@@ -9,7 +9,7 @@ You do not need to know how the HemaWire repository is organized.
 
 | Install form | Status |
 | --- | --- |
-| Git dependency pinned to a commit, `rev: "42078f4c678e07b742a54c60c2604b3d5922103b5205b6e676e80f41384cb423"` | Tested from a new directory on Linux x86-64 |
+| Git dependency pinned to a commit, `rev: "7b8911e2ba16f29f2b1fd7f21d960958055d07e7e535cec7d420e346ad9daf76"` | Tested from a new directory on Linux x86-64 |
 | Git tag or package registry | Not available, there is no release yet |
 | `branch: "main"` or a local `.Path` dependency for the adapters | Not tested here |
 
@@ -39,7 +39,7 @@ Package {
             name: "hemawire"
             source: .Git {
                 url: "https://github.com/whoisclebs/hemawire.git"
-                rev: "42078f4c678e07b742a54c60c2604b3d5922103b5205b6e676e80f41384cb423"
+                rev: "7b8911e2ba16f29f2b1fd7f21d960958055d07e7e535cec7d420e346ad9daf76"
                 path: "core"
             }
         },
@@ -47,7 +47,7 @@ Package {
             name: "hemawire_json"
             source: .Git {
                 url: "https://github.com/whoisclebs/hemawire.git"
-                rev: "42078f4c678e07b742a54c60c2604b3d5922103b5205b6e676e80f41384cb423"
+                rev: "7b8911e2ba16f29f2b1fd7f21d960958055d07e7e535cec7d420e346ad9daf76"
                 path: "json"
             }
         },
@@ -55,7 +55,7 @@ Package {
             name: "hemawire_toon"
             source: .Git {
                 url: "https://github.com/whoisclebs/hemawire.git"
-                rev: "42078f4c678e07b742a54c60c2604b3d5922103b5205b6e676e80f41384cb423"
+                rev: "7b8911e2ba16f29f2b1fd7f21d960958055d07e7e535cec7d420e346ad9daf76"
                 path: "toon"
             }
         },
