@@ -1,6 +1,6 @@
 Package {
     name: "hemawire_toon"
-    version: "0.0.0" // x-release-please-version
+    version: "0.1.0" // x-release-please-version
     caps: []
     deps: [
         // By name, with no source, so that a fetched copy installs. The consumer declares `hemawire` too.
