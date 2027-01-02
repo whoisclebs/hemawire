@@ -124,3 +124,10 @@ These need a hand-written `impl hemawire.Model`, or are not supported:
 - generic structs and enums;
 - maps with keys other than `str` (`std.Map<str, V>` keeps the order of its input);
 - flattening a nested model into its parent.
+
+## How large a struct can be
+
+The compiler gives a deriver a fixed step budget. With Blood 0.0.30, a derived struct of required `u64` fields compiles
+up to about 175 fields: 175 with names such as `a1`, and a few more with longer names. Other field types and attributes
+move the number. Past it, `blood check` fails with `step_budget_exceeded`. Split the struct into nested ones, or write
+`to_value` and `from_value` by hand. Wide derived structs also take longer to compile.

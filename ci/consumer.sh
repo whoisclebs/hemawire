@@ -40,7 +40,7 @@ read_blood_block() {
 
 read_blood_block manifest | sed \
     -e "s|https://github.com/whoisclebs/hemawire.git|file://$root|" \
-    -e "s/rev: \"[0-9a-f]*\"/rev: \"$revision\"/" > package.blood
+    -e "s/\(rev\|tag\): \"[^\"]*\"/rev: \"$revision\"/" > package.blood
 grep -Fq "file://$root" package.blood
 grep -Fq "$revision" package.blood
 read_blood_block demo > main.blood

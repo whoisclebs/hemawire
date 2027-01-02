@@ -15,6 +15,23 @@ if [[ $# -gt 0 ]]; then
     # Blood refuses a transitive file:// dependency without this. It is for local testing only.
     export BLOOD_PKG_ALLOW_LOCAL=1
 fi
+# The release commit pins its own tag, which GitHub only has after the release. Until then, check this commit.
+if [[ -z $revision ]]; then
+    tag=$(sed -n 's/^ *tag: "\([^"]*\)".*/\1/p' "$here/json-only/package.blood" | head -n 1)
+    if [[ -n $tag ]]; then
+        status=0
+        git ls-remote --exit-code --tags https://github.com/whoisclebs/hemawire.git "refs/tags/$tag" >/dev/null || status=$?
+        case $status in
+            0) ;;
+            2)
+                echo "tag $tag is not published yet: installing HEAD from this clone instead"
+                revision=$(git -C "$root" rev-parse HEAD)
+                export BLOOD_PKG_ALLOW_LOCAL=1
+                ;;
+            *) exit "$status" ;;
+        esac
+    fi
+fi
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 
@@ -25,7 +42,7 @@ for app in json-and-toon json-only toon-only; do
     cd "$work/$app"
     if [[ -n $revision ]]; then
         sed -i -e "s|https://github.com/whoisclebs/hemawire.git|file://$root|" \
-            -e "s/rev: \"[0-9a-f]*\"/rev: \"$revision\"/" package.blood
+            -e "s/\(rev\|tag\): \"[^\"]*\"/rev: \"$revision\"/" package.blood
     fi
     blood pkg lock
     # An application installs only the adapters it declares.
