@@ -83,7 +83,7 @@ def main(out):
                 lines.append(
                     f"| `{s}` | {LIBS[lib]} | {duration(median)} | {duration(min(medians))} to {duration(max(medians))}"
                     f" | {duration(p95)} | {speed:.3g} | {allocs:.0f} | {memory(heap)} | {memory(rss)} |")
-    lines += ["", "## Steps of the typed HemaWire calls on `nested_10000`, each timed alone", "",
+    lines += ["", "## Steps of the tree path on `nested_10000`, each timed alone (a successful typed call no longer takes it)", "",
               "| Step | Median | Lowest to highest |", "| --- | ---: | ---: |"]
     for key, title in [("part_check_tree", "`hemawire.check_tree` on the tree"),
                        ("part_from_value", "`from_value`: the tree into structs"),
