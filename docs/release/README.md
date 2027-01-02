@@ -11,8 +11,10 @@ Each step changes the commit, so later steps use the commit of the step before.
 1. Merge a pull request with the output of `node ci/release/pin-tag.mjs vX.Y.Z`, titled `docs: install from vX.Y.Z`.
    The tag has to hold documents that name it. Until the tag exists, the published pins do not install, so go
    straight on.
-2. Wait for Release Please to update its pull request. Check the changelog, `version.txt`, the three
-   `package.blood` versions and `.release-please-manifest.json`.
+2. Refresh the Release Please pull request. A `docs:` commit does not change the release notes, so Release Please
+   leaves its branch as it was: add a line to the pull request's description, then run the Release Please workflow
+   from the Actions tab, which rebuilds the branch from `main`. Check the changelog, `version.txt`, the three
+   `package.blood` versions and `.release-please-manifest.json`, and that the branch holds the pins.
 3. Reproduce its head commit: `qa/release/run.sh <full sha>` ([how](../../qa/release/README.md)). Release Please
    opens the pull request with the workflow token, so no CI runs on it by itself.
 4. Rehearse the installation on that commit: `ci/release/tag-install.sh rehearse vX.Y.Z`.
@@ -29,7 +31,7 @@ Each step changes the commit, so later steps use the commit of the step before.
 
 ## If something is wrong
 
-- **Before the merge:** fix it on `main` through a pull request. Release Please updates its pull request. Repeat from
+- **Before the merge:** fix it on `main` through a pull request. Refresh the release pull request and repeat from
   step 2.
 - **After the tag:** never move or delete a published tag, because consumers lock the commit it named. Fix it on
   `main` with a `fix:` commit and release the next patch version the same way.
